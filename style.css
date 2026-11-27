@@ -223,3 +223,10 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 #hlog .role{font-variant:small-caps;color:var(--dim)}
 .spent{color:var(--red);font-style:italic;margin-top:4px}
 @media (max-width:900px){.roleRow{grid-template-columns:1fr 40px}.roleRow select{grid-column:1/3;grid-row:2}}
+
+#mapsvg .mclock path{stroke:var(--ink);stroke-width:1;stroke-opacity:.6}
+#mapsvg .mclock .ring{fill:none;stroke:var(--ink);stroke-width:2.5}
+#mapsvg .mclock.danger .ring{stroke:var(--red);stroke-width:4}
+.card.danger{border-left:4px solid var(--red)}
+#mapsvg .mclock{transform-box:fill-box;transform-origin:center}
+#mapsvg.far .mclock{transform:scale(1.7)}

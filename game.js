@@ -234,9 +234,17 @@ const DT = {
   lielow:  { n: 'Lie low',          d: '−3 heat' },
   hustle:  { n: 'Work the streets', a: ['consort', 'sway', 'finesse'], d: '+1–3 coin' },
   court:   { n: 'Court a faction',  a: ['consort', 'sway', 'command'], d: 'raise your standing with them (the Watch: lowers heat)' },
+  defend:  { n: 'Defend a place',   a: ['skirmish', 'command', 'hunt'], d: 'push back a faction (or the Watch) moving on one of your places (6: −2, 4–5: −1, 1–3: nothing and 2 stress)' },
 };
+// your places that some faction is moving on: [{ loc, f, g }]
+function threats() {
+  const t = players().filter(f => S.fac[f].goal && S.fac[f].goal.victim === 'you' && owner(S.fac[f].goal.target) === 'you')
+    .map(f => ({ loc: S.fac[f].goal.target, f, g: S.fac[f].goal }));
+  if (S.siege) t.unshift({ loc: S.siege.target, f: 'watch', g: S.siege });
+  return t;
+}
 const HARM = ['', 'Bruised', 'Wounded (−1d)', 'Broken (can\'t work)', 'Dead'];
-const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 8;
+const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 6;
 
 // ================= Helpers =================
 const rnd = () => Math.random();
@@ -347,11 +355,22 @@ function addHarm(m, level) {
   if (m.harm >= 3) m.out = true;
   return m.harm;
 }
+const lairId = () => Object.keys(LOCS).find(id => LOCS[id].kind === 'lair');
 function addHeat(n) {
   S.heat += n;
-  while (S.heat >= HEAT_MAX) { S.heat -= HEAT_MAX; S.wanted += 1; log('Wanted level rises to ' + S.wanted + '. The Watch is circling.'); }
+  while (S.heat >= HEAT_MAX && S.wanted < WANTED_MAX) {
+    S.heat -= HEAT_MAX; S.wanted += 1;
+    // each step up, the Watch raids one of your places
+    const mine = S.wanted >= 3 ? holdings('you').filter(id => LOCS[id].kind !== 'lair') : [];
+    if (mine.length) { const t = pick(mine); S.loc[t].owner = 'watch'; S.stats = S.stats || {}; S.stats.raided = (S.stats.raided||0)+1; (S.flash = S.flash || []).push(t); log('Wanted level rises to ' + S.wanted + '. The Watch raids ' + LOCS[t].n + ' and shuts it down.'); }
+    else log('Wanted level rises to ' + S.wanted + '. The Watch is circling.');
+    if (S.wanted >= WANTED_MAX && !S.siege) { S.siege = { target: lairId(), victim: 'you', clock: 0, max: 8, watch: true }; log('The Watch lays siege to your lair. Cool things down, or hold them off.'); }
+  }
+  if (S.heat >= HEAT_MAX) S.heat = HEAT_MAX - 1;
+  // cooling below zero brings the wanted level down
+  while (S.heat < 0 && S.wanted > 0) { S.wanted -= 1; S.heat += HEAT_MAX; log('Wanted level falls to ' + S.wanted + '.'); }
   if (S.heat < 0) S.heat = 0;
-  if (S.wanted >= WANTED_MAX) endRun('crackdown');
+  if (S.siege && S.wanted < WANTED_MAX) { S.siege = null; log('The Watch lifts the siege on your lair.'); }
 }
 function removeMember(m, why) {
   S.crew = S.crew.filter(x => x !== m);
@@ -379,13 +398,13 @@ function endRun(why) {
   onGameOver();
 }
 const SAVE_KEY = 'scoundrels.save.v3';
-const VERSION = '0.6';
+const VERSION = '0.7';
 function runSummary() {
   if (!S) return '';
   const ending = { win: 'won', crackdown: 'Watch crackdown', nocrew: 'no crew left', lair: 'lair lost', spider: 'the Spider fell' }[S.over] || 'still playing';
   return [
     'Scoundrels ' + VERSION + ' — ' + ending + ' at cycle ' + S.cycle,
-    'Places held ' + turf() + '/' + TURF_WIN + ' · jobs ' + S.scoresDone + ' · coin ' + S.coin + ' · heat ' + S.heat + ' · wanted ' + S.wanted,
+    'Places held ' + turf() + '/' + TURF_WIN + (S.stats ? ' · taken ' + (S.stats.seized || 0) + ', lost to factions ' + (S.stats.lost || 0) + ', raided ' + (S.stats.raided || 0) : '') + ' · jobs ' + S.scoresDone + ' · coin ' + S.coin + ' · heat ' + S.heat + ' · wanted ' + S.wanted,
     'Standing: ' + players().map(f => FACTIONS[f].short + ' ' + S.fac[f].status).join(', '),
     'Crew: ' + S.crew.map(m => m.name + ' (' + m.pb + (m.isYou ? ', you' : '') + ', stress ' + m.stress + (m.harm ? ', ' + HARM[m.harm] : '') + ')').join('; '),
     S.fallen.length ? 'Lost: ' + S.fallen.map(f => f.name + ' (' + f.why + ')').join('; ') : '',
@@ -417,6 +436,20 @@ function pickGoal(f) {
 }
 function factionTurn() {
   const R = []; S.flash = [];
+  if (S.siege) {
+    const r = roll(3), g = S.siege; g.clock = Math.min(g.max, g.clock + (r.best === 6 ? 3 : r.best >= 4 ? 2 : 1));
+    if (g.clock >= g.max) { R.push({ f: 'watch', loc: g.target, t: 'The Watch breaks down the door of ' + LOCS[g.target].n + '.', bad: true }); S.report = R; endRun('crackdown'); return R; }
+    R.push({ f: 'watch', loc: g.target, t: 'The Watch tightens the siege on ' + LOCS[g.target].n + ': ' + g.clock + '/' + g.max + '.', bad: true });
+  }
+  // owners shore up places you're trying to take
+  for (const [id, c] of Object.entries(claims())) {
+    const o = owner(id);
+    if (o === 'you') { delete claims()[id]; continue; }
+    if (o === 'watch' || !alive(o) || S.fac[o].stalled || c.hit === S.cycle) continue;
+    c.clock -= 1;
+    if (c.clock <= 0) { delete claims()[id]; R.push({ f: o, loc: id, t: cap(fname(o)) + ' secure ' + LOCS[id].n + ' again. Your claim on it is gone.' }); }
+    else R.push({ f: o, loc: id, t: cap(fname(o)) + ' shore up ' + LOCS[id].n + ': your clock falls to ' + c.clock + '/' + c.max + '.' });
+  }
   for (const f of shuffle(players())) {
     const F = S.fac[f];
     if (!F.goal || owner(F.goal.target) !== F.goal.victim) F.goal = pickGoal(f);
@@ -431,8 +464,9 @@ function factionTurn() {
     if (g.clock >= g.max) {
       S.loc[g.target].owner = f; S.flash.push(g.target);
       if (g.victim === 'you') {
-        setStatus(f, F.status - 1);
-        R.push({ f, loc: g.target, t: cap(fname(f)) + ' take ' + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
+        S.stats = S.stats || { seized: 0, lost: 0 }; S.stats.lost++;
+        if (!g.retake) setStatus(f, F.status - 1);
+        R.push({ f, loc: g.target, t: cap(fname(f)) + (g.retake ? ' take back ' : ' take ') + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
         if (L.kind === 'lair') { R.push({ f, t: 'Your lair has fallen.', bad: true }); S.report = R; endRun('lair'); return R; }
       } else {
         setRel(f, g.victim, rel(f, g.victim) - 1);
@@ -457,7 +491,7 @@ function factionTurn() {
     R.push({ f: a, t: 'A brawl between ' + fname(a) + ' and ' + fname(b) + ' leaves bad blood (' + RELW[rel(a, b)] + ').' });
   }
   // grudges against you get acted on
-  P.filter(f => S.fac[f].status <= -3 && (!S.fac[f].goal || S.fac[f].goal.victim !== 'you')).forEach(f => {
+  P.filter(f => S.fac[f].status <= -2 && (!S.fac[f].goal || S.fac[f].goal.victim !== 'you')).forEach(f => {
     const g = pickGoal(f); if (g && g.victim === 'you') { S.fac[f].goal = g; R.push({ f, t: cap(fname(f)) + ' turn their attention to you: they want ' + LOCS[g.target].n + '.', warn: true }); }
   });
   S.report = R;
@@ -468,10 +502,10 @@ function factionTurn() {
 function makeJob(type, target, client, third) {
   const o = owner(target), L = LOCS[target], tier = FACTIONS[o].tier;
   const fee = client ? 2 + tier : 0;
-  const loot = type === 'rob' ? 2 + 2 * tier + (KINDS[L.kind].coin || 0) : 0;
+  const loot = type === 'rob' ? 2 + 2 * tier + (KINDS[L.kind].coin || 0) : type === 'seize' ? 1 + tier : 0;
   const title = JOBS[type].n + ' ' + L.n;
   return { id: nid(), type, target, victim: o, client: client || null, third: third || null, tier,
-    payout: fee + loot, rep: 1 + tier, heat: 1 + tier + (type === 'seize' ? 1 : 0),
+    payout: fee + loot, rep: 1 + tier, heat: 1 + Math.ceil(tier / 2),
     weak: L.kind === 'shrine' || o === 'choir' ? 'occult' : pick(Object.keys(PLANS)), name: title, district: L.d };
 }
 function genOffers() {
@@ -494,14 +528,17 @@ function genOffers() {
   }
   return out;
 }
+const claims = () => (S.claims = S.claims || {});
+const claimMax = id => { const F = FACTIONS[owner(id)]; return !F ? 6 : F.tier >= 3 ? 8 : F.tier === 2 ? 6 : 4; };
 function jobEffects(j) {
   const v = fname(j.victim);
   const e = [];
   if (j.type === 'rob') e.push('+' + j.payout + ' coin', v + ' −1');
   if (j.type === 'sabotage') e.push(v + ' lose 3 progress and a turn', v + ' −1');
-  if (j.type === 'seize') e.push('the place becomes yours', v + ' −2');
+  if (j.type === 'seize') { const c = claims()[j.target]; e.push('+3–4 on your clock to take it (now ' + (c ? c.clock : 0) + '/' + claimMax(j.target) + ')', v + ' −1'); }
   if (j.type === 'frame') e.push(v + ' and ' + fname(j.third) + ' −2 to each other', 'you stay clean (unless it goes loud)');
-  if (j.client) e.push(fname(j.client) + ' +1' + (j.type !== 'rob' ? ', pay ' + j.payout + ' coin' : ''));
+  if (j.type === 'seize') e.push('+' + (1 + j.tier) + ' coin from the till');
+  if (j.client) e.push(fname(j.client) + ' +1' + (j.type !== 'rob' ? ', pay ' + (2 + j.tier) + ' coin' : ''));
   return e.join(' · ');
 }
 function engagementDice(j, plan) {
@@ -519,11 +556,7 @@ function applyJob(j, outcome, loud) {
   if (outcome === 'success') {
     if (j.type === 'rob') setStatus(v, S.fac[v].status - 1);
     if (j.type === 'sabotage') { const g = S.fac[v].goal; if (g) g.clock = Math.max(0, g.clock - 3); S.fac[v].stalled = true; setStatus(v, S.fac[v].status - 1); lines.push(cap(fname(v)) + '\'s plans are in ruins.'); }
-    if (j.type === 'seize') {
-      S.loc[j.target].owner = 'you'; S.flash = [j.target]; setStatus(v, S.fac[v].status - 2);
-      lines.push(LOCS[j.target].n + ' is yours now.');
-      if (!alive(v)) lines.push(cap(fname(v)) + ' have lost their last holding. They are finished.');
-    }
+    if (j.type === 'seize') setStatus(v, S.fac[v].status - 1);
     if (j.type === 'frame') {
       setRel(v, j.third, rel(v, j.third) - 2);
       lines.push(cap(fname(v)) + ' blame ' + fname(j.third) + '. They are now ' + RELW[rel(v, j.third)] + ' them.');
@@ -533,6 +566,22 @@ function applyJob(j, outcome, loud) {
   } else {
     if (outcome !== 'abort') { setStatus(v, S.fac[v].status - 1); lines.push(cap(fname(v)) + ' know it was you.'); }
     if (j.client) { setStatus(j.client, S.fac[j.client].status - 1); lines.push(cap(fname(j.client)) + ' are disappointed in you.'); }
+  }
+  // a seize job ticks your clock on the place; when it fills, the place is yours
+  if (j.type === 'seize' && j.ticks) {
+    const c = claims()[j.target] = claims()[j.target] || { clock: 0, max: claimMax(j.target) };
+    c.clock = Math.min(c.max, c.clock + j.ticks); c.hit = S.cycle;
+    if (c.clock >= c.max) {
+      delete claims()[j.target];
+      S.loc[j.target].owner = 'you'; S.flash = [j.target]; setStatus(v, S.fac[v].status - 1);
+      S.stats = S.stats || { seized: 0, lost: 0 }; S.stats.seized++;
+      lines.push(LOCS[j.target].n + ' is yours now.');
+      if (!alive(v)) lines.push(cap(fname(v)) + ' have lost their last holding. They are finished.');
+      else {
+        S.fac[v].goal = { target: j.target, victim: 'you', clock: 0, max: 8, retake: true };
+        lines.push(cap(fname(v)) + ' want it back and are already moving on it (0/8). Defend it in downtime, or sabotage them.');
+      }
+    } else lines.push('Your clock on ' + LOCS[j.target].n + ': +' + j.ticks + ' (' + c.clock + '/' + c.max + '). ' + cap(fname(v)) + ' will try to shore it up.');
   }
   return lines;
 }
@@ -553,14 +602,15 @@ function entanglement() {
 const ONCE = ['hustle', 'acquire', 'info', 'lielow'];
 // is activity k (for faction f) already claimed by another downtime slot this cycle?
 function dtTaken(k, f, exceptKey) {
-  if (!ONCE.includes(k) && k !== 'court') return false;
-  return Object.entries(S.dt).some(([key, p]) => key !== exceptKey && p && p.k === k && (k !== 'court' || p.f === f));
+  if (!ONCE.includes(k) && k !== 'court' && k !== 'defend') return false;
+  return Object.entries(S.dt).some(([key, p]) => key !== exceptKey && p && p.k === k && (!['court', 'defend'].includes(k) || p.f === f));
 }
 function dtOK(m, k) {
   if (m.spent && !['vice', 'recover'].includes(k)) return false;
   if (m.harm >= 3 && !['recover', 'vice'].includes(k)) return false;
   if (k === 'recover' && (m.harm === 0 || (!has('infirmary') && S.coin < 1))) return false;
   if (k === 'vice' && m.stress === 0) return false;
+  if (k === 'defend' && (m.isYou || !threats().length)) return false;
   return true;
 }
 function runDowntime() {
@@ -570,8 +620,8 @@ function runDowntime() {
   const claimed = new Set();
   for (const [m, plan] of jobs) {
     if (!plan || !S.crew.includes(m) || !dtOK(m, plan.k)) continue;
-    const claim = plan.k === 'court' ? 'court:' + plan.f : plan.k;
-    if ((ONCE.includes(plan.k) || plan.k === 'court') && claimed.has(claim)) continue;
+    const claim = ['court', 'defend'].includes(plan.k) ? plan.k + ':' + plan.f : plan.k;
+    if ((ONCE.includes(plan.k) || ['court', 'defend'].includes(plan.k)) && claimed.has(claim)) continue;
     claimed.add(claim);
     const A = DT[plan.k];
     const R = A.a ? roll(bestAction(m, A.a).d + (m.isYou && plan.k === 'court' ? 1 : 0)) : null;
@@ -591,6 +641,14 @@ function runDowntime() {
       case 'info': { const g = R.best === 6 ? 2 : 1; S.intel = Math.min(3, S.intel + g); lines.push(m.name + ' gathers information' + res + ': +' + g + ' intel.'); break; }
       case 'lielow': addHeat(-3); lines.push(m.name + ' keeps the crew\'s heads down: −3 heat.'); break;
       case 'hustle': { const c = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1; S.coin += c; lines.push(m.name + ' works the streets' + res + ': +' + c + ' coin.'); break; }
+      case 'defend': {
+        const t = threats().find(x => x.loc === plan.f); if (!t) break;
+        const d = R.best === 6 ? 2 : R.best >= 4 ? 1 : 0;
+        t.g.clock = Math.max(0, t.g.clock - d); S.stats = S.stats || {}; S.stats.defended = (S.stats.defended||0)+1;
+        if (R.best <= 3) m.stress = Math.min(STRESS_MAX, m.stress + 2);
+        lines.push(m.name + ' holds ' + LOCS[t.loc].n + ' against ' + fname(t.f) + res + ': their clock −' + d + ' (' + t.g.clock + '/' + t.g.max + ')' + (R.best <= 3 ? ', +2 stress' : '') + '.');
+        break;
+      }
       case 'court': {
         const f = plan.f;
         if (f === 'watch') { const h = R.best === 6 ? 4 : R.best >= 4 ? 3 : 1; addHeat(-h); lines.push(m.name + ' greases palms at the Watch house' + res + ': −' + h + ' heat.'); break; }
@@ -772,6 +830,7 @@ function finishHeist(outcome) {
   });
   S.coin += coin; S.rep += rep; S.dheat[j.district] = Math.min(4, S.dheat[j.district] + 2);
   if (outcome === 'success') S.scoresDone++;
+  j.ticks = outcome === 'success' ? (H.alarm >= 2 ? 3 : 4) : outcome === 'blown' && done * 2 >= H.obstacles.length ? 1 : 0;
   const effects = applyJob(j, outcome, H.alarm >= 2);
   const ups = [];
   H.crew.forEach(m => { if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); if (!a) return; m.actions[a]++; ups.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); } });
@@ -818,6 +877,7 @@ function initUI() {
       const plan = S.dt[key] || {};
       return '<div class="dt"><select data-dt="' + key + '"><option value="">— no action —</option>' +
         Object.entries(DT).map(([k, A]) => { const taken = ONCE.includes(k) && dtTaken(k, null, key); return '<option value="' + k + '" ' + (plan.k === k ? 'selected' : '') + ' ' + (dtOK(m, k) && !taken ? '' : 'disabled') + '>' + A.n + (taken ? ' (someone\'s on it)' : '') + '</option>'; }).join('') + '</select>' +
+        (plan.k === 'defend' ? ' <select data-dtf="' + key + '">' + threats().map(x => { const taken = dtTaken('defend', x.loc, key); return '<option value="' + x.loc + '" ' + (plan.f === x.loc ? 'selected' : '') + ' ' + (taken ? 'disabled' : '') + '>' + esc(LOCS[x.loc].n) + ' vs ' + esc(FACTIONS[x.f].short) + ' ' + x.g.clock + '/' + x.g.max + (taken ? ' (taken)' : '') + '</option>'; }).join('') + '</select>' : '') +
         (plan.k === 'court' ? ' <select data-dtf="' + key + '">' + ['watch'].concat(players()).map(f => { const taken = dtTaken('court', f, key); return '<option value="' + f + '" ' + (plan.f === f ? 'selected' : '') + ' ' + (taken ? 'disabled' : '') + '>' + esc(FACTIONS[f].short) + (taken ? ' (taken)' : '') + '</option>'; }).join('') + '</select>' : '') +
         (plan.k ? '<div class="small">' + DT[plan.k].d + (DT[plan.k].a ? ' · ' + DT[plan.k].a.map(cap).join('/') : '') + (m.isYou && plan.k === 'court' ? ' · +1d: your web of contacts' : '') + '</div>' : '') + '</div>';
     };
@@ -939,6 +999,15 @@ function initUI() {
   function zoomTo(k) { const svg = $('#mapsvg'), r = svg.getBoundingClientRect(), [x, y] = GEO.info[k].c; const W = window.innerWidth <= 900 ? 900 : 1300, k2 = W / r.width; view.w = W; view.h = r.height * k2; view.x = x - (r.width / 2 + (W === 900 ? 0 : 45)) * k2; view.y = y - (r.height / 2) * k2; applyView(); }
   $('#mapReset').onclick = fitCity;
 
+  // a Blades-style clock: a circle cut into segments, n of them filled
+  function svgClock(cx, cy, n, max, color, cls) {
+    const r = 15; let p = '<g class="mclock ' + (cls || '') + '">';
+    for (let i = 0; i < max; i++) {
+      const a0 = -Math.PI / 2 + (2 * Math.PI * i) / max, a1 = -Math.PI / 2 + (2 * Math.PI * (i + 1)) / max;
+      p += '<path d="M' + cx + ' ' + cy + ' L' + (cx + r * Math.cos(a0)).toFixed(1) + ' ' + (cy + r * Math.sin(a0)).toFixed(1) + ' A' + r + ' ' + r + ' 0 0 1 ' + (cx + r * Math.cos(a1)).toFixed(1) + ' ' + (cy + r * Math.sin(a1)).toFixed(1) + ' Z" style="fill:' + (i < n ? color : '#fbfaf7') + '"/>';
+    }
+    return p + '<circle class="ring" cx="' + cx + '" cy="' + cy + '" r="' + (r + 1.5) + '"/></g>';
+  }
   function renderMap() {
     if (!$('#mapsvg')) buildMap();
     let s = '';
@@ -969,6 +1038,16 @@ function initUI() {
           '<text class="pname" x="' + (x + 20) + '" y="' + (y + 5) + '">' + esc(L.n) + (offerAt.has(id) ? ' <tspan class="poffer">◆</tspan>' : '') + '</text></g>';
       });
     }
+    // clocks sit to the left of each pin: yours (black), anyone moving on it (their colour, red ring if it's yours)
+    const clocksAt = {};
+    const add = (id, c) => (clocksAt[id] = clocksAt[id] || []).push(c);
+    Object.entries(claims()).forEach(([id, c]) => add(id, { n: c.clock, max: c.max, color: '#141414', cls: 'mine', t: 'Your clock to take it: ' + c.clock + '/' + c.max }));
+    players().forEach(f => { const g = S.fac[f].goal; if (g) add(g.target, { n: g.clock, max: g.max, color: fcolor(f), cls: g.victim === 'you' ? 'danger' : '', t: cap(fname(f)) + ' moving on it: ' + g.clock + '/' + g.max }); });
+    if (S.siege) add(S.siege.target, { n: S.siege.clock, max: S.siege.max, color: fcolor('watch'), cls: 'danger', t: 'Watch siege: ' + S.siege.clock + '/' + S.siege.max });
+    for (const [id, list] of Object.entries(clocksAt)) {
+      const [x, y] = placePos(id);
+      list.forEach((c, i) => (s += '<g data-loc="' + id + '"><title>' + esc(c.t) + '</title>' + svgClock(x - 44 - i * 36, y, c.n, c.max, c.color, c.cls) + '</g>'));
+    }
     $('#dyn').innerHTML = s;
   }
 
@@ -986,14 +1065,26 @@ function initUI() {
         '<div class="small">For ' + fmt(j.client) + ' · against ' + fmt(j.victim) + ' · ' + DIST[j.district].n + '</div>' +
         '<div class="small">' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat</div>' +
         '<div class="btns"><button data-offer="' + j.id + '" class="go">Take the job</button></div></div>').join('') +
-      (S.offers.length ? '' : '<div class="small">No offers this cycle.</div>');
+      (S.offers.length ? '' : '<div class="small">No offers this cycle.</div>') + clocksHTML();
+  }
+  // every clock that involves you, in one place
+  function clocksHTML() {
+    const cl = Object.entries(claims()).filter(([id]) => owner(id) !== 'you');
+    const th = threats();
+    if (!cl.length && !th.length) return '';
+    return '<h2 style="margin-top:12px">Clocks</h2>' +
+      cl.map(([id, c]) => '<div class="card" data-goto="' + id + '"><div class="row"><b>Taking ' + esc(LOCS[id].n) + '</b>' + clock(c.clock, c.max, '#141414') + '</div><div class="small">From ' + fmt(owner(id)) + ', who shore it up by 1 in any cycle you don\'t hit it.</div>' +
+        (S.phase === 'jobs' && !S.over ? '<div class="btns"><button data-job="seize" data-target="' + id + '" class="go">Keep going</button></div>' : '') + '</div>').join('') +
+      th.map(t => '<div class="card danger" data-goto="' + t.loc + '"><div class="row"><b>' + (t.f === 'watch' ? 'The Watch besieges ' : cap(fname(t.f)) + ' move on ') + esc(LOCS[t.loc].n) + '</b>' + clock(t.g.clock, t.g.max, fcolor(t.f)) + '</div><div class="small">' + (t.f === 'watch' ? 'Lie low or bribe the Watch to bring your wanted level down, or defend in downtime.' : 'Defend it in downtime, or sabotage them.') + '</div></div>').join('');
   }
   function placeHTML() {
     const D = DIST[focus];
     let html = '<div class="small">Local heat ' + clock(S.dheat[focus], 4) + (S.dheat[focus] >= 3 ? ' <span class="trauma">−1d engagement here</span>' : '') + ' · next to ' + near(focus).map(d => DIST[d].n).join(', ') + '</div>';
     D.locs.forEach((_, i) => {
       const id = focus + '.' + i, L = LOCS[id], o = owner(id), K = KINDS[L.kind];
-      const threats = players().filter(f => S.fac[f].goal && S.fac[f].goal.target === id).map(f => '<div class="small">⚔ ' + fmt(f) + ' are moving on it ' + clock(S.fac[f].goal.clock, S.fac[f].goal.max, fcolor(f)) + '</div>').join('');
+      const threats = players().filter(f => S.fac[f].goal && S.fac[f].goal.target === id).map(f => '<div class="small">⚔ ' + fmt(f) + ' are moving on it ' + clock(S.fac[f].goal.clock, S.fac[f].goal.max, fcolor(f)) + '</div>').join('') +
+        (claims()[id] ? '<div class="small">◆ Your clock to take it ' + clock(claims()[id].clock, claims()[id].max, '#141414') + ' (they shore it up by 1 in any cycle you don\'t hit it)</div>' : '') +
+        (S.siege && S.siege.target === id ? '<div class="small trauma">✠ The Watch is besieging it ' + clock(S.siege.clock, S.siege.max, fcolor('watch')) + '</div>' : '');
       const offers = S.offers.filter(j => j.target === id);
       let acts = '';
       if (S.phase === 'jobs' && o !== 'you' && o !== 'watch' && !S.over) {
@@ -1066,7 +1157,7 @@ function initUI() {
   });
   document.body.addEventListener('change', e => {
     const t = e.target;
-    if (t.dataset.dt) { const id = t.dataset.dt; if (t.value) S.dt[id] = { k: t.value, f: t.value === 'court' ? ['watch'].concat(players()).find(f => !dtTaken('court', f, id)) : null }; else delete S.dt[id]; render(); }
+    if (t.dataset.dt) { const id = t.dataset.dt; if (t.value) S.dt[id] = { k: t.value, f: t.value === 'court' ? ['watch'].concat(players()).find(f => !dtTaken('court', f, id)) : t.value === 'defend' ? (threats().find(x => !dtTaken('defend', x.loc, id)) || {}).loc : null }; else delete S.dt[id]; render(); }
     if (t.dataset.dtf) { S.dt[t.dataset.dtf].f = t.value; render(); }
   });
   document.querySelectorAll('.panel .tog').forEach(b => (b.onclick = () => { const p = b.closest('.panel'); p.classList.toggle('collapsed'); b.textContent = p.classList.contains('collapsed') ? '+' : '–'; }));
@@ -1095,7 +1186,7 @@ function initUI() {
   const coach = (() => {
     const STEPS = [
       { id: 'you', sheet: 'crew', at: '.member.you', side: 'right', t: '<b>This is you: the Spider.</b> You run the crew from the shadows. You never go on jobs yourself; you choose them, send your people, and step in when things go wrong.', next: true },
-      { id: 'city', sheet: 'map', at: '#mapsvg', side: 'center', t: '<b>This is the city.</b> Every coloured pin is a place, and every place belongs to a faction. Yours is the black one in Rook\'s End, ringed in red. Hold <b>' + TURF_WIN + '</b> places to win. Drag to move, scroll or pinch to zoom.', next: true },
+      { id: 'city', sheet: 'map', at: '#mapsvg', side: 'center', t: '<b>This is the city.</b> Every coloured pin is a place, and every place belongs to a faction. Yours is the black one in Rook\'s End, ringed in red. Hold <b>' + TURF_WIN + '</b> places to win. The pie-shaped <b>clocks</b> beside a place show who is moving on it and how close they are, including your own clocks for places you\'re taking. Drag to move, scroll or pinch to zoom.', next: true },
       { id: 'factions', sheet: 'side', at: '[data-tab="factions"]', side: 'left', t: '<b>Open the Factions tab.</b> Each faction has a standing with you, a goal it\'s chasing, and friends and enemies. You win by playing them off each other.', wait: 'factions' },
       { id: 'jobs', sheet: 'side', at: '[data-tab="jobs"]', side: 'left', t: '<b>Now pick a job.</b> Open the Jobs tab and press <i>Take the job</i>. A faction pays you to hit its enemy: the client will like you more, the victim less.', wait: 'plan' },
       { id: 'plan', at: '#modalBox .roles', side: 'top', t: '<b>Choose an approach, then fill its three roles.</b> Each obstacle needs one role, and whoever holds it rolls. An empty role means someone steps in at −1 die. Everyone you send can only rest next downtime. The engagement roll decides how well things start.', wait: 'heist' },
@@ -1152,9 +1243,9 @@ function initUI() {
       '<p><b>You are the Spider</b>, the mastermind of a small crew. You don\'t go on jobs. You choose them, send your people, and step in when it counts: a flashback to something you arranged earlier, or taking the fall for someone about to get hurt. Both cost <i>your</i> stress. Crack too often, or die, and the run is over.</p>' +
       '<p>Every place in the city belongs to someone. Five factions (and the Watch) hold the turf, and each one is always scheming to take more. You start with one cellar. <b>Hold ' + TURF_WIN + ' places</b> to rule the city.</p>' +
       '<p><b>Each cycle:</b> (1) choose a job — an offer from a faction, or one of your own against any place on the map; (2) the heist plays out and you step in at key moments; (3) the city pushes back; (4) downtime — one action for each of your people, two for you; (5) <b>the factions move</b>.</p>' +
-      '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> takes a place for you; <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions at war with you come for your turf — and eventually your lair.</p>' +
-      '<p><b>The map:</b> each district has three places, coloured by owner (gold is yours). Arrows and rings show which faction is moving on what. ◆ marks a job offer. 🔥 is local heat.</p>' +
-      '<p><b>Rolls</b> follow Blades rules: d6s equal to the action rating, keep the highest. 6 = success, 4–5 = success at a cost, 1–3 = trouble. <b>Stress</b> at 9 means trauma; four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> fills your wanted level — at 4 the Watch cracks down and the run ends.</p>' +
+      '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> ticks your clock on a place, and when it fills the place is yours (a weak gang\'s place takes 4 ticks, a great house\'s 8; a clean job adds 4); <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions you\'ve angered come for your turf, and anyone you take a place from will try to take it back. Put people on <i>Defend</i> in downtime to slow them. Lose your lair and the run is over.</p>' +
+      '<p><b>The map:</b> each district has three places, coloured by owner (black is yours). Arrows show which faction is moving on what, and the pie-shaped clocks beside a place show how far along they are (a red outline means it\'s yours under threat). ◆ marks a job offer. 🔥 is local heat.</p>' +
+      '<p><b>Rolls</b> follow Blades rules: d6s equal to the action rating, keep the highest. 6 = success, 4–5 = success at a cost, 1–3 = trouble. <b>Stress</b> at 9 means trauma; four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> fills your wanted level. From wanted 3 the Watch raids one of your places each time it rises; at 4 it lays siege to your lair on a clock of its own. Lie low or bribe the Watch to bring it back down.</p>' +
       '<button id="close">Got it</button> <button id="tut">Replay the tutorial</button>');
     $('#close').onclick = closeModal;
     $('#tut').onclick = () => { closeModal(); coach.start(); };
@@ -1289,7 +1380,7 @@ function initUI() {
     render();
   }
   function showEnd() {
-    const words = { spider: 'You are finished: dead, broken or gone. Without the Spider at its centre, the web comes apart.', win: 'Eight places answer to you. The factions that are left pay you tribute, and the Watch looks the other way.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.', lair: 'Your lair falls. Without it, the crew scatters to the winds.' };
+    const words = { spider: 'You are finished: dead, broken or gone. Without the Spider at its centre, the web comes apart.', win: '' + TURF_WIN + ' places answer to you. The factions that are left pay you tribute, and the Watch looks the other way.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.', lair: 'Your lair falls. Without it, the crew scatters to the winds.' };
     const hist = loadHistory();
     openModal('<h3>' + (S.over === 'win' ? 'Victory' : 'The end of the crew') + '</h3><p>' + words[S.over] + '</p>' +
       '<p>' + S.cycle + ' cycles · ' + S.scoresDone + ' jobs · ' + turf() + ' places held · ' + S.rep + ' rep</p>' +
@@ -1309,4 +1400,4 @@ function initUI() {
   coach.maybeStart();
 }
 
-if (typeof module !== 'undefined') module.exports = { get S() { return S; }, spider, hands, newRun, autoAssign, dtTaken, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { get S() { return S; }, claims, makeJob, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
