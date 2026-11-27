@@ -88,14 +88,14 @@ const COMPLICATIONS = [
 // ================= The city =================
 // Everything on the map is driven by these tables plus live state in S.loc / S.fac.
 const FACTIONS = {
-  watch:    { n: 'the City Watch',    short: 'Watch',    color: '#9aa7b4', tier: 3, d: 'The law, such as it is. Their posts can\'t be taken; they answer heat.', fixed: true },
-  varrow:   { n: 'House Varrow',      short: 'Varrow',   color: '#a77bd0', tier: 3, d: 'Old nobility with old grudges and deep pockets.' },
-  guild:    { n: 'the Tallow Guild',  short: 'Guild',    color: '#c9a063', tier: 2, d: 'Merchants and chandlers, and the muscle they hire.' },
-  lanterns: { n: 'the Grey Lanterns', short: 'Lanterns', color: '#5b9bd0', tier: 2, d: 'Smugglers who run the canals after dark.' },
-  choir:    { n: 'the Ashen Choir',   short: 'Choir',    color: '#d0603f', tier: 1, d: 'A death-cult that bargains with ghosts.' },
-  kings:    { n: 'the Gutter Kings',  short: 'Kings',    color: '#6fb56a', tier: 1, d: 'A street gang: numerous, hungry and vicious.' },
+  watch:    { n: 'the City Watch',    short: 'Watch',    color: '#9b9891', tier: 3, d: 'The law, such as it is. Their posts can\'t be taken; they answer heat.', fixed: true },
+  varrow:   { n: 'House Varrow',      short: 'Varrow',   color: '#6a4a86', tier: 3, d: 'Old nobility with old grudges and deep pockets.' },
+  guild:    { n: 'the Tallow Guild',  short: 'Guild',    color: '#b08530', tier: 2, d: 'Merchants and chandlers, and the muscle they hire.' },
+  lanterns: { n: 'the Grey Lanterns', short: 'Lanterns', color: '#3c6e99', tier: 2, d: 'Smugglers who run the canals after dark.' },
+  choir:    { n: 'the Ashen Choir',   short: 'Choir',    color: '#b8432a', tier: 1, d: 'A death-cult that bargains with ghosts.' },
+  kings:    { n: 'the Gutter Kings',  short: 'Kings',    color: '#4f7f3c', tier: 1, d: 'A street gang: numerous, hungry and vicious.' },
 };
-const YOU = { n: 'your crew', short: 'You', color: '#e8b84a' };
+const YOU = { n: 'your crew', short: 'You', color: '#141414' };
 const fname = f => (f === 'you' ? YOU.n : FACTIONS[f].n);
 const fcolor = f => (f === 'you' ? YOU.color : FACTIONS[f].color);
 const KINDS = {
@@ -718,7 +718,7 @@ function initUI() {
       svg += '<g class="dist' + (focus === k ? ' focus' : '') + '" data-dist="' + k + '">' +
         '<circle class="dbg" r="74" cx="' + D.x + '" cy="' + D.y + '"/>' +
         '<text class="dname" x="' + D.x + '" y="' + (D.y - 26) + '">' + esc(D.n) + '</text>' +
-        (S.dheat[k] ? '<text class="dheat" x="' + D.x + '" y="' + (D.y + 56) + '">' + '🔥'.repeat(S.dheat[k]) + '</text>' : '');
+        (S.dheat[k] ? '<text class="dheat" x="' + D.x + '" y="' + (D.y + 56) + '">' + '▲'.repeat(S.dheat[k]) + '</text>' : '');
       ids.forEach((id, i) => {
         const x = D.x + (i - 1) * 42, y = D.y + 14, o = owner(id);
         const th = threatened[id];
