@@ -163,3 +163,53 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 .panel.right .offer>.row:first-child b{font:13px var(--display);font-weight:normal;text-transform:uppercase}
 .panel.right .offer>.row:first-child .small{color:#bbb;padding-right:12px}
 .panel.right .offer>.small,.panel.right .offer>.btns{padding:0 8px}
+
+/* place names only when zoomed in enough to read them */
+#mapsvg.far .pname{display:none}
+#mapsvg.far .pdot{r:15}
+#mapsvg.far .dname{font-size:38px}
+
+/* faction turn caption */
+#caption{position:absolute;left:50%;top:70px;transform:translateX(-50%);z-index:5;max-width:min(680px,92vw);cursor:pointer}
+#caption.hidden{display:none}
+#caption .cap{background:var(--ink);color:var(--paper);padding:10px 16px;font:17px var(--body);box-shadow:0 8px 30px rgba(0,0,0,.5)}
+#caption .cap.warn{background:#5b2a0e}
+#caption .cap.bad{background:linear-gradient(90deg,var(--ember),var(--red) 40%,var(--blood))}
+#caption .small{color:#aaa}
+#mapsvg .flash .pdot{animation:flash .7s ease-in-out 6}
+
+/* tutorial */
+#coach{position:fixed;z-index:30;width:min(360px,92vw);background:var(--paper);border-top:8px solid var(--red);box-shadow:0 12px 40px rgba(0,0,0,.6);padding:12px 14px;font-size:15px}
+#coach.hidden{display:none}
+#coach .row{margin-top:10px}
+.coach-target{outline:4px solid var(--red) !important;outline-offset:3px}
+
+/* feedback */
+#modalBox textarea{width:100%;font:15px var(--body);border:1px solid var(--ink);background:#fff;padding:6px}
+#modalBox .summary{background:var(--paper2);padding:8px;font-size:12px;white-space:pre-wrap}
+#modalBox a{color:var(--red)}
+
+/* phones and small screens: map on top, one sheet at a time */
+#mtabs{display:none}
+@media (max-width: 900px){
+  body{font-size:14px}
+  header{flex-wrap:wrap;gap:6px 12px;padding:6px 10px}
+  .brand{font-size:20px}.brand .sub{display:none}
+  #stats{order:3;flex-basis:100%;gap:4px 12px;font-size:13px}
+  .controls button{padding:4px 8px}
+  #mtabs{display:flex;position:absolute;left:0;right:0;bottom:0;z-index:6;background:var(--ink)}
+  #mtabs button{flex:1;background:var(--ink);color:#bbb;padding:12px 4px;font-size:14px}
+  #mtabs button.on{color:var(--paper);background:var(--red)}
+  .panel.left,.panel.right,.panel.bottom{left:0;right:0;top:auto;bottom:44px;width:auto;max-height:62%;display:none;box-shadow:0 -8px 24px rgba(0,0,0,.5)}
+  body[data-m=crew] .panel.left,body[data-m=side] .panel.right,body[data-m=log] .panel.bottom{display:flex}
+  .panel.bottom #log{height:auto;max-height:40vh}
+  .panel .tog{display:none}
+  .panel.top{left:8px;right:8px;top:8px}
+  .panel.top .row>.small{display:none}
+  #caption{top:auto;bottom:60px}
+  #modalBox{width:100vw;max-height:100%;padding:14px}
+  .heist{grid-template-columns:1fr}
+  #hlog{height:34vh}
+  #mapsvg{touch-action:none}
+}
+#mapsvg{touch-action:none}

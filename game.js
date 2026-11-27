@@ -397,6 +397,18 @@ function endRun(why) {
   onGameOver();
 }
 const SAVE_KEY = 'scoundrels.save.v3';
+const VERSION = '0.5';
+function runSummary() {
+  if (!S) return '';
+  const ending = { win: 'won', crackdown: 'Watch crackdown', nocrew: 'no crew left', lair: 'lair lost', spider: 'the Spider fell' }[S.over] || 'still playing';
+  return [
+    'Scoundrels ' + VERSION + ' — ' + ending + ' at cycle ' + S.cycle,
+    'Places held ' + turf() + '/' + TURF_WIN + ' · jobs ' + S.scoresDone + ' · coin ' + S.coin + ' · heat ' + S.heat + ' · wanted ' + S.wanted,
+    'Standing: ' + players().map(f => FACTIONS[f].short + ' ' + S.fac[f].status).join(', '),
+    'Crew: ' + S.crew.map(m => m.name + ' (' + m.pb + (m.isYou ? ', you' : '') + ', stress ' + m.stress + (m.harm ? ', ' + HARM[m.harm] : '') + ')').join('; '),
+    S.fallen.length ? 'Lost: ' + S.fallen.map(f => f.name + ' (' + f.why + ')').join('; ') : '',
+  ].filter(Boolean).join('\n');
+}
 function loadHistory() { try { return JSON.parse(localStorage.getItem('scoundrels.history') || '[]'); } catch (e) { return []; } }
 function save() { if (S.over || S.inHeist) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 function load() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.fac) { S = s; return true; } } catch (e) {} return false; }
@@ -438,16 +450,16 @@ function factionTurn() {
       S.loc[g.target].owner = f; S.flash.push(g.target);
       if (g.victim === 'you') {
         setStatus(f, F.status - 1);
-        R.push({ f, t: cap(fname(f)) + ' take ' + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
+        R.push({ f, loc: g.target, t: cap(fname(f)) + ' take ' + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
         if (L.kind === 'lair') { R.push({ f, t: 'Your lair has fallen.', bad: true }); S.report = R; endRun('lair'); return R; }
       } else {
         setRel(f, g.victim, rel(f, g.victim) - 1);
-        R.push({ f, t: cap(fname(f)) + ' seize ' + L.n + ' in ' + DIST[L.d].n + ' from ' + fname(g.victim) + '.' });
+        R.push({ f, loc: g.target, t: cap(fname(f)) + ' seize ' + L.n + ' in ' + DIST[L.d].n + ' from ' + fname(g.victim) + '.' });
         if (!alive(g.victim)) R.push({ f: g.victim, t: cap(fname(g.victim)) + ' have lost their last holding. They are finished.', bad: true });
       }
       F.goal = pickGoal(f);
     } else {
-      R.push({ f, t: cap(fname(f)) + ' move on ' + L.n + ' (' + (g.victim === 'you' ? 'yours' : FACTIONS[g.victim].short) + '): ' + g.clock + '/' + g.max + '.', warn: g.victim === 'you' });
+      R.push({ f, loc: g.target, t: cap(fname(f)) + ' move on ' + L.n + ' (' + (g.victim === 'you' ? 'yours' : FACTIONS[g.victim].short) + '): ' + g.clock + '/' + g.max + '.', warn: g.victim === 'you' });
     }
   }
   // the city shifts: common enemies draw factions together, old feuds flare
@@ -767,7 +779,7 @@ if (typeof document !== 'undefined') initUI();
 
 function initUI() {
   const $ = sel => document.querySelector(sel);
-  let focus = 'rooksend', tab = 'jobs', fast = false;
+  let focus = 'rooksend', tab = 'jobs', fast = false, skip = false;
   const modal = $('#modal'), box = $('#modalBox');
   const openModal = html => { box.innerHTML = html; modal.classList.remove('hidden'); };
   const closeModal = () => modal.classList.add('hidden');
@@ -822,8 +834,10 @@ function initUI() {
     const xs = GEO.coast.map(p => p[0]), ys = GEO.coast.map(p => p[1]);
     const box = { x: Math.min(...xs) - 20, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 40, h: Math.max(...ys) - Math.min(...ys) + 40 };
     const panelL = document.querySelector('.panel.left'), panelR = document.querySelector('.panel.right');
-    const left = panelL && !panelL.classList.contains('collapsed') ? 324 : 20, right = panelR && !panelR.classList.contains('collapsed') ? 414 : 20;
-    const free = { x: left, y: 64, w: Math.max(200, r.width - left - right), h: Math.max(200, r.height - 64 - 100) };
+    const mobile = window.innerWidth <= 900;
+    const left = !mobile && panelL && !panelL.classList.contains('collapsed') ? 324 : 12, right = !mobile && panelR && !panelR.classList.contains('collapsed') ? 414 : 12;
+    const top = mobile ? 70 : 64, bottom = mobile ? 70 : 100;
+    const free = { x: left, y: top, w: Math.max(150, r.width - left - right), h: Math.max(150, r.height - top - bottom) };
     const k = Math.max(box.w / free.w, box.h / free.h);
     view.w = r.width * k; view.h = r.height * k;
     view.x = box.x - free.x * k - (free.w * k - box.w) / 2; view.y = box.y - free.y * k - (free.h * k - box.h) / 2;
@@ -861,8 +875,36 @@ function initUI() {
     // pan and zoom
     const svg = $('#mapsvg');
     let drag = null;
-    svg.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; });
+    const touches = new Map();
+    let pinch = null;
+    const zoomAt = (cx, cy, z) => {
+      const r = svg.getBoundingClientRect(), k = Math.max(view.w / r.width, view.h / r.height);
+      const ox = view.x + (view.w - r.width * k) / 2, oy = view.y + (view.h - r.height * k) / 2;
+      const mx = ox + (cx - r.left) * k, my = oy + (cy - r.top) * k;
+      const nw = Math.min(3200, Math.max(400, view.w * z)), f = nw / view.w;
+      view.x = mx - (mx - view.x) * f; view.y = my - (my - view.y) * f; view.w = nw; view.h *= f;
+      applyView();
+    };
+    svg.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'touch') {
+        touches.set(e.pointerId, [e.clientX, e.clientY]);
+        if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = null; return; }
+      }
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+    });
+    window.addEventListener('pointercancel', e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; });
+    window.addEventListener('pointerup', e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; });
     window.addEventListener('pointermove', e => {
+      if (touches.has(e.pointerId)) {
+        touches.set(e.pointerId, [e.clientX, e.clientY]);
+        if (pinch && touches.size === 2) {
+          const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, pinch / d); pinch = d;
+          svg.dataset.justDragged = '1'; setTimeout(() => delete svg.dataset.justDragged, 50);
+          return;
+        }
+      }
       if (!drag) return;
       const r = svg.getBoundingClientRect(), k = Math.max(view.w / r.width, view.h / r.height);
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -872,17 +914,17 @@ function initUI() {
     window.addEventListener('pointerup', () => { if (drag && drag.moved) { svg.dataset.justDragged = '1'; setTimeout(() => delete svg.dataset.justDragged, 0); } drag = null; svg.classList.remove('dragging'); });
     svg.addEventListener('wheel', e => {
       e.preventDefault();
-      const r = svg.getBoundingClientRect(), k = Math.max(view.w / r.width, view.h / r.height);
-      // point under the cursor, in map units
-      const ox = view.x + (view.w - r.width * k) / 2, oy = view.y + (view.h - r.height * k) / 2;
-      const mx = ox + (e.clientX - r.left) * k, my = oy + (e.clientY - r.top) * k;
-      const z = Math.exp(e.deltaY * 0.0015), nw = Math.min(3200, Math.max(500, view.w * z)), f = nw / view.w;
-      view.x = mx - (mx - view.x) * f; view.y = my - (my - view.y) * f; view.w = nw; view.h *= f;
-      applyView();
+      zoomAt(e.clientX, e.clientY, Math.exp(e.deltaY * 0.0015));
     }, { passive: false });
   }
-  function applyView() { const svg = $('#mapsvg'); if (svg) svg.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h); }
-  function zoomTo(k) { const svg = $('#mapsvg'), r = svg.getBoundingClientRect(), [x, y] = GEO.info[k].c; const k2 = 1300 / r.width; view.w = 1300; view.h = r.height * k2; view.x = x - (r.width / 2 + 45) * k2; view.y = y - (r.height / 2) * k2; applyView(); }
+  function applyView() {
+    const svg = $('#mapsvg'); if (!svg) return;
+    svg.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h);
+    // how many map units per screen pixel: far out, hide place names and show the district names bigger
+    const r = svg.getBoundingClientRect(), k = r.width ? Math.max(view.w / r.width, view.h / r.height) : 1;
+    svg.classList.toggle('far', k > 1.15);
+  }
+  function zoomTo(k) { const svg = $('#mapsvg'), r = svg.getBoundingClientRect(), [x, y] = GEO.info[k].c; const W = window.innerWidth <= 900 ? 900 : 1300, k2 = W / r.width; view.w = W; view.h = r.height * k2; view.x = x - (r.width / 2 + (W === 900 ? 0 : 45)) * k2; view.y = y - (r.height / 2) * k2; applyView(); }
   $('#mapReset').onclick = fitCity;
 
   function renderMap() {
@@ -977,6 +1019,8 @@ function initUI() {
     if (S.over) html = '<b>The run is over.</b> <button id="showEnd">See how it ended</button>';
     else if (S.phase === 'jobs') {
       html = '<div class="row"><b>Cycle ' + S.cycle + ': choose a job</b><span class="small">Pick an offer from the Jobs tab, or click any place on the map.</span><button id="skipJob">Skip this cycle</button></div>';
+    } else if (S.phase === 'cityturn') {
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': the city moves</b><span class="small">Each faction pushes its scheme.</span></div>';
     } else if (S.phase === 'downtime') {
       const set = Object.keys(S.dt).length, slots = S.crew.length + (spider() ? 1 : 0);
       html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && hands().length < 5 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
@@ -1001,7 +1045,7 @@ function initUI() {
     if (t.dataset.loc) { focus = LOCS[t.dataset.loc].d; tab = 'place'; }
     else if (t.dataset.dist) { focus = t.dataset.dist; tab = 'place'; }
     else if (t.dataset.goto) { focus = LOCS[t.dataset.goto].d; tab = 'place'; zoomTo(focus); }
-    else if (t.dataset.tab) tab = t.dataset.tab;
+    else if (t.dataset.tab) { tab = t.dataset.tab; if (tab === 'factions') coach.on('factions'); }
     else if (t.id === 'skipJob') { S.phase = 'downtime'; showEntanglement('You keep your heads down this cycle.'); return; }
     else if (t.id === 'recruit') recruit();
     else if (t.id === 'endDT') { endDowntime(); return; }
@@ -1015,6 +1059,80 @@ function initUI() {
   });
   document.querySelectorAll('.panel .tog').forEach(b => (b.onclick = () => { const p = b.closest('.panel'); p.classList.toggle('collapsed'); b.textContent = p.classList.contains('collapsed') ? '+' : '–'; }));
   $('#btnHelp').onclick = () => help();
+  $('#btnFeedback').onclick = () => feedback();
+  document.querySelectorAll('#mtabs [data-m]').forEach(b => (b.onclick = () => {
+    document.body.dataset.m = b.dataset.m;
+    document.querySelectorAll('#mtabs [data-m]').forEach(x => x.classList.toggle('on', x === b));
+  }));
+  document.body.dataset.m = 'map';
+
+  function feedback() {
+    const qs = ['Was it clear what to do in the first few minutes?', 'When (if ever) did you get bored or lost?', 'Did the factions feel alive? Any moment you remember?', 'Too easy, too hard, or about right?', 'What would make you play another run?'];
+    openModal('<h3>Feedback</h3><p class="small">Thanks for playing. Answer whatever you like, then copy it and send it to whoever shared the game with you. Your run summary is included.</p>' +
+      qs.map((q, i) => '<p><b>' + q + '</b><br><textarea data-q="' + i + '" rows="2"></textarea></p>').join('') +
+      '<p><button id="copyFb" class="go">Copy feedback</button> <a id="ghFb" target="_blank" rel="noopener">or open a GitHub issue</a> <button id="close">Close</button></p><pre class="summary">' + esc(runSummary()) + '</pre>');
+    const text = () => qs.map((q, i) => '**' + q + '**\n' + (box.querySelector('[data-q="' + i + '"]').value || '—')).join('\n\n') + '\n\n---\n' + runSummary();
+    const gh = $('#ghFb');
+    const upd = () => (gh.href = 'https://github.com/fluke/scoundrels/issues/new?title=' + encodeURIComponent('Playtest feedback') + '&body=' + encodeURIComponent(text()));
+    box.querySelectorAll('textarea').forEach(t => (t.oninput = upd)); upd();
+    $('#copyFb').onclick = async e => { try { await navigator.clipboard.writeText(text()); e.target.textContent = 'Copied ✓'; } catch (err) { const ta = document.createElement('textarea'); ta.value = text(); document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); e.target.textContent = 'Copied ✓'; } };
+    $('#close').onclick = closeModal;
+  }
+
+  // ---- the guided first cycle
+  const coach = (() => {
+    const STEPS = [
+      { id: 'you', sheet: 'crew', at: '.member.you', side: 'right', t: '<b>This is you: the Spider.</b> You run the crew from the shadows. You never go on jobs yourself; you choose them, send your people, and step in when things go wrong.', next: true },
+      { id: 'city', sheet: 'map', at: '#mapsvg', side: 'center', t: '<b>This is the city.</b> Every coloured pin is a place, and every place belongs to a faction. Yours is the black one in Rook\'s End, ringed in red. Hold <b>' + TURF_WIN + '</b> places to win. Drag to move, scroll or pinch to zoom.', next: true },
+      { id: 'factions', sheet: 'side', at: '[data-tab="factions"]', side: 'left', t: '<b>Open the Factions tab.</b> Each faction has a standing with you, a goal it\'s chasing, and friends and enemies. You win by playing them off each other.', wait: 'factions' },
+      { id: 'jobs', sheet: 'side', at: '[data-tab="jobs"]', side: 'left', t: '<b>Now pick a job.</b> Open the Jobs tab and press <i>Take the job</i>. A faction pays you to hit its enemy: the client will like you more, the victim less.', wait: 'plan' },
+      { id: 'plan', at: '#modalBox .pick', side: 'top', t: '<b>Choose an approach and who to send.</b> Look for people with dice in the skills that approach uses. The engagement roll decides how well things start. Then launch it.', wait: 'heist' },
+      { id: 'heist', at: '#hlog', side: 'top', t: '<b>The job plays out by itself.</b> 6 is a success, 4–5 a success with a cost, 1–3 trouble. When it goes wrong you\'ll be asked to step in: lean on someone, use a flashback, or take the fall yourself.', next: true, after: 'downtime' },
+      { id: 'downtime', sheet: 'crew', at: '.member .dt', side: 'right', t: '<b>Downtime.</b> Give everyone something to do with the menu on their card. You get two actions. Rest stressed people, heal the hurt, and court a faction you\'ve angered. Then press <i>End downtime</i>.', wait: 'endDowntime' },
+      { id: 'turn', sheet: 'map', at: '#caption', side: 'center', t: '<b>Now the city moves.</b> Each faction pushes its own scheme. Watch who goes after whom. That\'s who will pay you next.', wait: 'factionTurn', soft: true },
+      { id: 'done', at: null, side: 'center', t: '<b>That\'s a cycle.</b> Keep going: take jobs, keep heat down, don\'t let anyone go to war with you before you\'re ready. Good luck, Spider.', next: true, last: true },
+    ];
+    let i = -1, waitingFor = null;
+    const el = document.createElement('div'); el.id = 'coach'; el.className = 'hidden'; document.body.appendChild(el);
+    const done = () => { try { return localStorage.getItem('scoundrels.tutorial') === 'done'; } catch (e) { return false; } };
+    function show() {
+      const s = STEPS[i]; if (!s) return end();
+      waitingFor = s.wait || s.after || null;
+      if (s.sheet && window.innerWidth <= 900) { const b = document.querySelector('#mtabs [data-m="' + s.sheet + '"]'); if (b) b.click(); }
+      el.innerHTML = '<div>' + s.t + '</div><div class="row"><span class="small">' + (i + 1) + ' / ' + STEPS.length + '</span><span>' +
+        (s.next ? '<button id="coachNext" class="go">' + (s.last ? 'Play' : 'Next') + '</button> ' : '') + '<button id="coachEnd">Skip tutorial</button></span></div>';
+      el.classList.remove('hidden');
+      place(s);
+      $('#coachEnd').onclick = end;
+      if (s.next) $('#coachNext').onclick = () => { if (s.after) { el.classList.add('hidden'); return; } i++; show(); };
+    }
+    function place(s) {
+      const t = s.at && document.querySelector(s.at);
+      el.style.left = el.style.top = '';
+      const W = el.offsetWidth, Hh = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+      document.querySelectorAll('.coach-target').forEach(x => x.classList.remove('coach-target'));
+      if (!t || s.side === 'center' || vw <= 900) { el.style.left = Math.max(8, (vw - W) / 2) + 'px'; el.style.top = (vw <= 900 ? 8 : Math.max(60, vh * 0.28 - Hh / 2)) + 'px'; if (t && t.id !== 'mapsvg') t.classList.add('coach-target'); return; }
+      t.classList.add('coach-target');
+      const r = t.getBoundingClientRect();
+      let x = s.side === 'right' ? r.right + 14 : s.side === 'left' ? r.left - W - 14 : r.left + r.width / 2 - W / 2;
+      let y = s.side === 'top' ? r.top - Hh - 14 : r.top;
+      x = Math.min(vw - W - 8, Math.max(8, x)); y = Math.min(vh - Hh - 8, Math.max(56, y));
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+    }
+    function end() { el.classList.add('hidden'); i = STEPS.length; document.querySelectorAll('.coach-target').forEach(x => x.classList.remove('coach-target')); try { localStorage.setItem('scoundrels.tutorial', 'done'); } catch (e) {} }
+    return {
+      start() { i = 0; show(); },
+      maybeStart() { if (!done()) this.start(); },
+      on(ev) {
+        if (i < 0 || i >= STEPS.length) return;
+        const s = STEPS[i];
+        if (ev === waitingFor) { i++; setTimeout(show, ev === 'heist' || ev === 'plan' ? 250 : 50); }
+        else if (s.id === 'turn' && ev === 'factionTurn') { i++; setTimeout(show, 50); }
+        else if (s.id === 'heist' && ev === 'downtime') { i++; setTimeout(show, 50); }
+        else if (STEPS[i] && STEPS[i].at && document.querySelector(STEPS[i].at)) place(STEPS[i]);
+      },
+    };
+  })();
   $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); } };
 
   function help() {
@@ -1025,12 +1143,14 @@ function initUI() {
       '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> takes a place for you; <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions at war with you come for your turf — and eventually your lair.</p>' +
       '<p><b>The map:</b> each district has three places, coloured by owner (gold is yours). Arrows and rings show which faction is moving on what. ◆ marks a job offer. 🔥 is local heat.</p>' +
       '<p><b>Rolls</b> follow Blades rules: d6s equal to the action rating, keep the highest. 6 = success, 4–5 = success at a cost, 1–3 = trouble. <b>Stress</b> at 9 means trauma; four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> fills your wanted level — at 4 the Watch cracks down and the run ends.</p>' +
-      '<button id="close">Got it</button>');
+      '<button id="close">Got it</button> <button id="tut">Replay the tutorial</button>');
     $('#close').onclick = closeModal;
+    $('#tut').onclick = () => { closeModal(); coach.start(); };
   }
 
   function openPlan(j) {
     focus = j.district; zoomTo(focus);
+    coach.on('plan');
     let plan = S.intel ? j.weak : 'stealth'; const chosen = new Set();
     const draw = () => {
       const acts = [...new Set(OBSTACLES[plan].flatMap(o => o.a))];
@@ -1058,7 +1178,7 @@ function initUI() {
 
   // ---------- heist view
   let chooseResolve = null;
-  ui.wait = () => new Promise(r => setTimeout(r, fast ? 120 : 850));
+  ui.wait = () => new Promise(r => setTimeout(r, skip ? 0 : fast ? 150 : 850));
   ui.choose = (q, opts) => new Promise(res => {
     const p = $('#prompt'); if (!p) return res(opts[opts.length - 1].k);
     p.innerHTML = '<div class="q">' + q + '</div>' + opts.map(o => '<button data-k="' + o.k + '">' + o.t + '</button>').join('');
@@ -1078,10 +1198,14 @@ function initUI() {
   async function startHeist(j, plan, ids) {
     fast = false;
     openModal('<h3>' + esc(j.name) + '</h3><div class="heist"><div id="hside"></div><div><div id="hlog"></div><div id="prompt"></div>' +
-      '<div class="row" style="margin-top:8px"><span><button id="abort">Call it off</button> <button id="fast">Fast</button></span></div></div></div>');
+      '<div class="row" style="margin-top:8px"><span><button id="abort">Call it off</button> <button id="fast">Faster</button> <button id="skip">Skip to the end</button></span><span class="small">You\'ll still be asked when it matters.</span></div></div></div>');
     $('#abort').onclick = () => { if (H) { H.aborted = true; if (chooseResolve) chooseResolve('accept'); } };
     $('#fast').onclick = e => { fast = !fast; e.target.classList.toggle('on', fast); };
+    $('#skip').onclick = e => { skip = true; e.target.classList.add('on'); };
+    skip = false;
+    coach.on('heist');
     const sum = await runHeist(j, plan, ids);
+    skip = false;
     ui.heistUpdate();
     $('#abort').disabled = true;
     S.phase = 'downtime';
@@ -1101,7 +1225,7 @@ function initUI() {
       save();
       if (S.over) return showEnd();
       openModal('<h3>Entanglements</h3>' + (pre ? '<p>' + pre + '</p>' : '') + '<p>' + e.t + '</p>' + (extra ? '<p>' + extra + '</p>' : '') + '<button id="close" class="go">On to downtime</button>');
-      $('#close').onclick = () => { closeModal(); render(); };
+      $('#close').onclick = () => { closeModal(); render(); coach.on('downtime'); };
     };
     if (e.choice) {
       openModal('<h3>Entanglements</h3>' + (pre ? '<p>' + pre + '</p>' : '') + '<p>' + e.t + '</p>' + e.choice.map(c => '<button data-ch="' + c.k + '" ' + (c.k === 'pay' && S.coin < 2 ? 'disabled' : '') + '>' + c.t + '</button>').join(' '));
@@ -1109,14 +1233,36 @@ function initUI() {
     } else finish();
   }
   function endDowntime() {
+    coach.on('endDowntime');
     const lines = runDowntime();
     if (S.over) return showEnd();
+    openModal('<h3>Downtime</h3><div class="small">' + (lines.join('<br>') || 'Nobody did much.') + '</div><p><button id="watch" class="go">Watch the city move</button></p>');
+    $('#watch').onclick = () => { playFactionTurn(); coach.on('watch'); };
+    render();
+  }
+  async function playFactionTurn() {
+    closeModal();
+    S.phase = 'cityturn';
     const R = factionTurn();
-    if (S.over) return showEnd();
-    openModal('<h3>Downtime</h3><div class="small">' + (lines.join('<br>') || 'Nobody did much.') + '</div>' +
-      '<h3 style="margin-top:12px">The city moves</h3>' + R.map(r => '<div class="rep' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '</div>').join('') +
-      '<p><button id="next" class="go">Begin cycle ' + (S.cycle + 1) + '</button></p>');
     R.forEach(r => log(r.t));
+    fitCity();
+    const cap = $('#caption');
+    let skipAll = false;
+    cap.onclick = () => (skipAll = true);
+    for (const r of R) {
+      if (skipAll || S.over) break;
+      S.flash = r.loc ? [r.loc] : [];
+      render();
+      cap.innerHTML = '<div class="cap' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '<span class="small"> — click to skip</span></div>';
+      cap.classList.remove('hidden');
+      await new Promise(res => setTimeout(res, r.loc ? 1500 : 1100));
+    }
+    cap.classList.add('hidden');
+    S.flash = R.filter(r => r.loc && (r.bad || /seize|take/.test(r.t))).map(r => r.loc);
+    if (S.over) return showEnd();
+    openModal('<h3>The city moves</h3>' + R.map(r => '<div class="rep' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '</div>').join('') +
+      '<p><button id="next" class="go">Begin cycle ' + (S.cycle + 1) + '</button></p>');
+    coach.on('factionTurn');
     $('#next').onclick = () => { newCycle(); tab = 'jobs'; closeModal(); render(); renderLog(); if (S.over) showEnd(); };
     render();
   }
@@ -1127,14 +1273,18 @@ function initUI() {
       '<p>' + S.cycle + ' cycles · ' + S.scoresDone + ' jobs · ' + turf() + ' places held · ' + S.rep + ' rep</p>' +
       (S.fallen.length ? '<p class="small">Remembered: ' + S.fallen.map(f => esc(f.name) + ', ' + f.pb + ' (' + f.why + ')').join('; ') + '</p>' : '') +
       '<h2>Past runs</h2><div class="small">' + hist.map(h => h.why + ' — cycle ' + h.cycles + ', ' + (h.turf != null ? h.turf + ' places, ' : '') + h.scores + ' jobs').join('<br>') + '</div>' +
-      '<p><button id="again" class="go">New run</button> <button id="close">Look at the map</button></p>');
+      '<p><button id="again" class="go">New run</button> <button id="close">Look at the map</button> <button id="fb">Send feedback</button></p>');
+    $('#fb').onclick = feedback;
     $('#again').onclick = () => { newRun(); focus = 'rooksend'; tab = 'jobs'; closeModal(); render(); renderLog(); };
     $('#close').onclick = () => { closeModal(); render(); };
   }
   onGameOver = () => {};
 
-  if (!load()) { newRun(); help(); }
+  const fresh = !load();
+  if (!fresh && S.phase === 'cityturn') S.phase = 'downtime';
+  if (fresh) newRun();
   render(); renderLog();
+  coach.maybeStart();
 }
 
 if (typeof module !== 'undefined') module.exports = { get S() { return S; }, spider, hands, newRun, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
