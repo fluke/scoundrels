@@ -134,6 +134,106 @@ const ROADS = [
 const LOCS = {};
 Object.entries(DIST).forEach(([d, D]) => D.locs.forEach(([n, kind, owner], i) => (LOCS[d + '.' + i] = { id: d + '.' + i, d, n, kind, owner0: owner })));
 const near = d => ROADS.filter(r => r.includes(d)).map(r => (r[0] === d ? r[1] : r[0]));
+
+// ================= City geometry (drawn once, deterministic) =================
+// Districts are islands: the land is cut by canals along the borders between districts,
+// with wider water for the river, the lagoon and the harbour. Positions come from DIST.
+const WORLD = { w: 2000, h: 1460 };
+const WATER = { // half-width of the water between two districts, where it's more than a canal
+  'gildmoor|spires': 46, 'saltquay|spires': 30,                       // the lagoon
+  'gallowgate|tallowrow': 34, 'cinderhill|gallowgate': 34, 'fenmarch|gallowgate': 22, // the river
+  'fenmarch|lanternside': 26, 'lanternside|rooksend': 18,             // the west channel
+  'gutterlights|hollowmere': 22, 'cinderhill|gutterlights': 16,
+};
+const CANAL = 9;
+function mulberry(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; a += x1 * y2 - x2 * y1; } return a / 2; }
+function centroid(p) {
+  let a = 0, cx = 0, cy = 0;
+  for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; const f = x1 * y2 - x2 * y1; a += f; cx += (x1 + x2) * f; cy += (y1 + y2) * f; }
+  a /= 2; return [cx / (6 * a), cy / (6 * a)];
+}
+function inside(pt, p) {
+  let c = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [xi, yi] = p[i], [xj, yj] = p[j]; if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c; }
+  return c;
+}
+// keep the part of polygon p where (pt - m)·n <= 0
+function clipHalf(p, m, n) {
+  const out = [], f = q => (q[0] - m[0]) * n[0] + (q[1] - m[1]) * n[1];
+  for (let i = 0; i < p.length; i++) {
+    const a = p[i], b = p[(i + 1) % p.length], fa = f(a), fb = f(b);
+    if (fa <= 0) out.push(a);
+    if ((fa <= 0) !== (fb <= 0)) { const t = fa / (fa - fb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+  }
+  return out;
+}
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.slice().reverse()) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+const GEO = (() => {
+  const rng = mulberry(1847);
+  const pos = {};
+  Object.entries(DIST).forEach(([k, D]) => (pos[k] = [Math.round(230 + (D.x - 130) * 2.2), Math.round(150 + (D.y - 170) * 1.2)]));
+  // coastline: the hull of the districts pushed outward, then roughened with layered waves
+  const keys = Object.keys(pos), pts = keys.map(k => pos[k]);
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const h = hull(pts).map(([x, y]) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); return [x + (dx / d) * 200, y + (dy / d) * 175]; });
+  const ph = [rng() * 6, rng() * 6, rng() * 6];
+  const coast = [];
+  let s = 0;
+  for (let i = 0; i < h.length; i++) {
+    const a = h[i], b = h[(i + 1) % h.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round(len / 22));
+    const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
+    for (let j = 0; j < n; j++) {
+      const t = j / n; s += len / n;
+      const w = 22 * Math.sin(s / 90 + ph[0]) + 12 * Math.sin(s / 37 + ph[1]) + 6 * Math.sin(s / 13 + ph[2]) - 8;
+      coast.push([a[0] + (b[0] - a[0]) * t + nx * w, a[1] + (b[1] - a[1]) * t + ny * w]);
+    }
+  }
+  if (polyArea(coast) < 0) coast.reverse();
+  // district cells: the coast clipped by the bisector with every other district, set back by the water between them
+  const cells = {};
+  for (const k of keys) {
+    let poly = coast;
+    for (const o of keys) {
+      if (o === k) continue;
+      const a = pos[k], b = pos[o], d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [(b[0] - a[0]) / d, (b[1] - a[1]) / d];
+      const w = WATER[[k, o].sort().join('|')] || CANAL;
+      const m = [(a[0] + b[0]) / 2 - n[0] * w, (a[1] + b[1]) / 2 - n[1] * w];
+      poly = clipHalf(poly, m, n);
+    }
+    cells[k] = poly;
+  }
+  // each district gets a street grain, a few avenues, and three places laid out like a legend
+  const info = {};
+  for (const k of keys) {
+    const c = centroid(cells[k]);
+    const ang = Math.round(rng() * 60 - 30);
+    const ys = cells[k].map(p => p[1]), top = Math.min(...ys);
+    const label = [c[0], Math.max(top + 40, c[1] - 62)];
+    const places = DIST[k].locs.map((_, i) => {
+      let p = [c[0] - 92, c[1] - 18 + i * 40];
+      for (let tries = 0; tries < 8 && !inside(p, cells[k]); tries++) p = [p[0] + (c[0] - p[0]) * 0.3, p[1] + (c[1] - p[1]) * 0.3];
+      return p;
+    });
+    const avenues = [0, 90, 35 + rng() * 30].map(d => ang + d);
+    info[k] = { c, ang, label, places, avenues };
+  }
+  // bridges where neighbouring districts meet
+  const bridges = ROADS.map(([a, b]) => {
+    const A = pos[a], B = pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], d = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    const w = WATER[[a, b].sort().join('|')] || CANAL;
+    return { m, ang: (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI, len: 2 * w + 22, ok: inside(m, coast) };
+  });
+  return { pos, coast, cells, info, bridges };
+})();
+const placePos = id => { const [d, i] = id.split('.'); return GEO.info[d].places[+i]; };
 const STATUS = { '-3': 'At war', '-2': 'Hostile', '-1': 'Wary', '0': 'Neutral', '1': 'Helpful', '2': 'Friendly', '3': 'Allied' };
 const RELW = { '-3': 'at war with', '-2': 'hostile to', '-1': 'wary of', '0': 'neutral to', '1': 'friendly with', '2': 'allied with', '3': 'sworn to' };
 const START_RELS = [['lanterns', 'kings', -2], ['varrow', 'choir', -2], ['guild', 'kings', -1], ['guild', 'varrow', 1], ['lanterns', 'guild', -1], ['choir', 'kings', 1], ['varrow', 'lanterns', -1]];
@@ -667,7 +767,7 @@ if (typeof document !== 'undefined') initUI();
 
 function initUI() {
   const $ = sel => document.querySelector(sel);
-  let focus = 'rooksend', tab = 'place', fast = false;
+  let focus = 'rooksend', tab = 'jobs', fast = false;
   const modal = $('#modal'), box = $('#modalBox');
   const openModal = html => { box.innerHTML = html; modal.classList.remove('hidden'); };
   const closeModal = () => modal.classList.add('hidden');
@@ -713,50 +813,126 @@ function initUI() {
   }
 
   // ---------- the map
-  // the city is tall and the screen is wide: stretch the layout to fit
-  const P = {};
-  Object.entries(DIST).forEach(([k, D]) => (P[k] = { x: Math.round(60 + (D.x - 130) * 1.6), y: Math.round(60 + (D.y - 170) * 0.8) }));
+  // ---------- the map: built once, with a live layer on top; drag to pan, scroll to zoom
+  const pts = p => p.map(q => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
+  const view = { x: 0, y: 0, w: WORLD.w, h: WORLD.h };
+  function fitCity() {
+    const svg = $('#mapsvg'); if (!svg) return;
+    const r = svg.getBoundingClientRect(); if (!r.width) return;
+    const xs = GEO.coast.map(p => p[0]), ys = GEO.coast.map(p => p[1]);
+    const box = { x: Math.min(...xs) - 20, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 40, h: Math.max(...ys) - Math.min(...ys) + 40 };
+    const panelL = document.querySelector('.panel.left'), panelR = document.querySelector('.panel.right');
+    const left = panelL && !panelL.classList.contains('collapsed') ? 324 : 20, right = panelR && !panelR.classList.contains('collapsed') ? 414 : 20;
+    const free = { x: left, y: 64, w: Math.max(200, r.width - left - right), h: Math.max(200, r.height - 64 - 100) };
+    const k = Math.max(box.w / free.w, box.h / free.h);
+    view.w = r.width * k; view.h = r.height * k;
+    view.x = box.x - free.x * k - (free.w * k - box.w) / 2; view.y = box.y - free.y * k - (free.h * k - box.h) / 2;
+    applyView();
+  }
+  function buildMap() {
+    let defs = '<defs>';
+    defs += '<pattern id="water" width="60" height="22" patternUnits="userSpaceOnUse"><path d="M4 11 q8 -4 16 0 t16 0" fill="none" stroke="#3a3a3a" stroke-width="1.2"/></pattern>';
+    for (const [k, I] of Object.entries(GEO.info)) {
+      const big = DIST[k].locs.some(l => l[1] === 'manor');
+      defs += '<pattern id="blk-' + k + '" width="' + (big ? 34 : 24) + '" height="' + (big ? 24 : 16) + '" patternUnits="userSpaceOnUse" patternTransform="rotate(' + I.ang + ')">' +
+        '<rect width="40" height="30" fill="#e6e3dc"/><rect x="2.5" y="2.5" width="' + (big ? 28 : 18) + '" height="' + (big ? 18 : 10.5) + '" fill="#bdb9af"/></pattern>' +
+        '<clipPath id="clip-' + k + '"><polygon points="' + pts(GEO.cells[k]) + '"/></clipPath>';
+    }
+    Object.keys(FACTIONS).forEach(f => (defs += '<marker id="arrow-' + f + '" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="' + fcolor(f) + '"/></marker>'));
+    defs += '</defs>';
+    let s = '<rect x="-2000" y="-2000" width="6000" height="6000" fill="#232323"/><rect x="-2000" y="-2000" width="6000" height="6000" fill="url(#water)"/>';
+    s += '<polygon class="shore" points="' + pts(GEO.coast) + '"/>';
+    for (const [k, I] of Object.entries(GEO.info)) {
+      const cell = GEO.cells[k];
+      s += '<g class="cell" data-dist="' + k + '"><polygon class="quay" points="' + pts(cell) + '"/>' +
+        '<polygon points="' + pts(cell) + '" fill="url(#blk-' + k + ')"/>' +
+        '<g clip-path="url(#clip-' + k + ')">' + I.avenues.map(a => {
+          const r = (a * Math.PI) / 180, dx = Math.cos(r) * 900, dy = Math.sin(r) * 900;
+          return '<line class="avenue" x1="' + (I.c[0] - dx) + '" y1="' + (I.c[1] - dy) + '" x2="' + (I.c[0] + dx) + '" y2="' + (I.c[1] + dy) + '"/>';
+        }).join('') + '</g>' +
+        '<polygon class="edge" points="' + pts(cell) + '"/></g>';
+    }
+    s += GEO.bridges.filter(b => b.ok).map(b => '<rect class="bridge" x="' + (b.m[0] - b.len / 2) + '" y="' + (b.m[1] - 7) + '" width="' + b.len + '" height="14" transform="rotate(' + b.ang + ' ' + b.m[0] + ' ' + b.m[1] + ')"/>').join('');
+    const between = (a, b, label) => { const A = GEO.pos[a], B = GEO.pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; let ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; return '<text class="water-label" text-anchor="middle" transform="translate(' + m[0] + ' ' + (m[1] + 9) + ') rotate(' + ang + ')">' + label + '</text>'; };
+    s += between('spires', 'gildmoor', 'T H E   L A G O O N') + between('cinderhill', 'gallowgate', 'T H E   G R E Y   R I V E R') + between('lanternside', 'fenmarch', 'W E S T   C H A N N E L');
+    $('#map').innerHTML = '<svg id="mapsvg" preserveAspectRatio="xMidYMid meet">' + defs + '<g id="static">' + s + '</g><g id="dyn"></g></svg>';
+    fitCity();
+    window.addEventListener('resize', fitCity);
+    // pan and zoom
+    const svg = $('#mapsvg');
+    let drag = null;
+    svg.addEventListener('pointerdown', e => { if (e.button !== 0) return; drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; });
+    window.addEventListener('pointermove', e => {
+      if (!drag) return;
+      const r = svg.getBoundingClientRect(), k = Math.max(view.w / r.width, view.h / r.height);
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+      if (drag.moved) { view.x = drag.vx - dx * k; view.y = drag.vy - dy * k; applyView(); svg.classList.add('dragging'); }
+    });
+    window.addEventListener('pointerup', () => { if (drag && drag.moved) { svg.dataset.justDragged = '1'; setTimeout(() => delete svg.dataset.justDragged, 0); } drag = null; svg.classList.remove('dragging'); });
+    svg.addEventListener('wheel', e => {
+      e.preventDefault();
+      const r = svg.getBoundingClientRect(), k = Math.max(view.w / r.width, view.h / r.height);
+      // point under the cursor, in map units
+      const ox = view.x + (view.w - r.width * k) / 2, oy = view.y + (view.h - r.height * k) / 2;
+      const mx = ox + (e.clientX - r.left) * k, my = oy + (e.clientY - r.top) * k;
+      const z = Math.exp(e.deltaY * 0.0015), nw = Math.min(3200, Math.max(500, view.w * z)), f = nw / view.w;
+      view.x = mx - (mx - view.x) * f; view.y = my - (my - view.y) * f; view.w = nw; view.h *= f;
+      applyView();
+    }, { passive: false });
+  }
+  function applyView() { const svg = $('#mapsvg'); if (svg) svg.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h); }
+  function zoomTo(k) { const svg = $('#mapsvg'), r = svg.getBoundingClientRect(), [x, y] = GEO.info[k].c; const k2 = 1300 / r.width; view.w = 1300; view.h = r.height * k2; view.x = x - (r.width / 2 + 45) * k2; view.y = y - (r.height / 2) * k2; applyView(); }
+  $('#mapReset').onclick = fitCity;
+
   function renderMap() {
-    const hull = ['spires', 'gildmoor', 'hollowmere', 'gutterlights', 'cinderhill', 'gallowgate', 'fenmarch', 'lanternside', 'saltquay'].map(k => P[k].x + ',' + P[k].y).join(' ');
-    let svg = '<polygon class="land" points="' + hull + '"/>';
-    svg += ROADS.map(([a, b]) => '<line class="road" x1="' + P[a].x + '" y1="' + P[a].y + '" x2="' + P[b].x + '" y2="' + P[b].y + '"/>').join('');
-    const threatened = {};
-    players().forEach(f => { const g = S.fac[f].goal; if (g) (threatened[g.target] = threatened[g.target] || []).push(f); });
-    const offerAt = new Set(S.offers.map(o => o.target));
-    // faction move arrows: from the attacker's nearest holding to the target district
+    if (!$('#mapsvg')) buildMap();
+    let s = '';
+    // the focused district
+    s += '<polygon class="focus" points="' + pts(GEO.cells[focus]) + '"/>';
+    // faction moves: from the attacker's nearest holding to the target
     players().forEach(f => {
       const g = S.fac[f].goal; if (!g) return;
-      const td = LOCS[g.target].d; const from = holdings(f).map(id => LOCS[id].d).sort((a, b) => (a === td ? -1 : near(td).includes(a) ? 0 : 1) - (b === td ? -1 : near(td).includes(b) ? 0 : 1))[0];
-      if (!from || from === td) return;
-      const A = DIST[from], B = DIST[td], k = 0.62;
-      svg += '<line class="move" style="stroke:' + fcolor(f) + '" x1="' + A.x + '" y1="' + A.y + '" x2="' + (A.x + (B.x - A.x) * k) + '" y2="' + (A.y + (B.y - A.y) * k) + '" marker-end="url(#arrow-' + f + ')"/>';
+      const B = placePos(g.target);
+      const from = holdings(f).map(placePos).sort((a, b) => Math.hypot(a[0] - B[0], a[1] - B[1]) - Math.hypot(b[0] - B[0], b[1] - B[1]))[0];
+      if (!from) return;
+      const dx = B[0] - from[0], dy = B[1] - from[1], d = Math.hypot(dx, dy); if (d < 30) return;
+      const ex = B[0] - (dx / d) * 22, ey = B[1] - (dy / d) * 22, qx = (from[0] + ex) / 2 - dy * 0.18, qy = (from[1] + ey) / 2 + dx * 0.18;
+      s += '<path class="move" d="M' + from[0] + ' ' + from[1] + ' Q' + qx + ' ' + qy + ' ' + ex + ' ' + ey + '" style="stroke:' + fcolor(f) + '" marker-end="url(#arrow-' + f + ')"/>';
     });
-    for (const [k, D0] of Object.entries(DIST)) {
-      const D = { ...D0, ...P[k] };
-      const ids = D.locs.map((_, i) => k + '.' + i);
-      svg += '<g class="dist' + (focus === k ? ' focus' : '') + '" data-dist="' + k + '">' +
-        '<circle class="dbg" r="74" cx="' + D.x + '" cy="' + D.y + '"/>' +
-        '<text class="dname" x="' + D.x + '" y="' + (D.y - 26) + '">' + esc(D.n) + '</text>' +
-        (S.dheat[k] ? '<text class="dheat" x="' + D.x + '" y="' + (D.y + 56) + '">' + '▲'.repeat(S.dheat[k]) + '</text>' : '');
-      ids.forEach((id, i) => {
-        const x = D.x + (i - 1) * 42, y = D.y + 14, o = owner(id);
-        const th = threatened[id];
-        svg += '<g class="loc' + (S.flash.includes(id) ? ' flash' : '') + (o === 'you' ? ' mine' : '') + '" data-loc="' + id + '"><title>' + esc(LOCS[id].n + ' — ' + KINDS[LOCS[id].kind].n + ' — ' + fname(o)) + '</title>' +
-          (th ? '<circle class="threat" r="22" cx="' + x + '" cy="' + y + '" style="stroke:' + fcolor(th[0]) + '"/>' : '') +
-          '<circle class="ldot" r="16" cx="' + x + '" cy="' + y + '" style="fill:' + fcolor(o) + '"/>' +
-          (LOCS[id].kind === 'lair' ? '<text class="lico" x="' + x + '" y="' + (y + 6) + '">⌂</text>' : LOCS[id].kind === 'watchhouse' ? '<text class="lico" x="' + x + '" y="' + (y + 6) + '">✠</text>' : '') +
-          (offerAt.has(id) ? '<text class="offer" x="' + (x + 13) + '" y="' + (y - 12) + '">◆</text>' : '') + '</g>';
+    const threatened = {}; players().forEach(f => { const g = S.fac[f].goal; if (g) (threatened[g.target] = threatened[g.target] || []).push(f); });
+    const offerAt = new Set(S.offers.map(o => o.target));
+    for (const [k, I] of Object.entries(GEO.info)) {
+      s += '<g class="dlabel" data-dist="' + k + '"><text class="dname" x="' + I.label[0] + '" y="' + I.label[1] + '">' + esc(DIST[k].n.toUpperCase()) + '</text>' +
+        (S.dheat[k] ? '<text class="dheat" x="' + I.label[0] + '" y="' + (I.label[1] + 22) + '">' + '▲'.repeat(S.dheat[k]) + '</text>' : '') + '</g>';
+      DIST[k].locs.forEach((_, i) => {
+        const id = k + '.' + i, [x, y] = I.places[i], o = owner(id), L = LOCS[id], th = threatened[id];
+        s += '<g class="pin' + (o === 'you' ? ' mine' : '') + (S.flash.includes(id) ? ' flash' : '') + '" data-loc="' + id + '">' +
+          '<title>' + esc(L.n + ' — ' + KINDS[L.kind].n + ': ' + KINDS[L.kind].d + ' — held by ' + fname(o)) + '</title>' +
+          (th ? '<circle class="threat" r="19" cx="' + x + '" cy="' + y + '" style="stroke:' + fcolor(th[0]) + '"/>' : '') +
+          '<circle class="pdot" r="12" cx="' + x + '" cy="' + y + '" style="fill:' + fcolor(o) + '"/>' +
+          (L.kind === 'lair' ? '<text class="pico" x="' + x + '" y="' + (y + 5) + '">⌂</text>' : L.kind === 'watchhouse' ? '<text class="pico" x="' + x + '" y="' + (y + 5) + '">✠</text>' : '') +
+          '<text class="pname" x="' + (x + 20) + '" y="' + (y + 5) + '">' + esc(L.n) + (offerAt.has(id) ? ' <tspan class="poffer">◆</tspan>' : '') + '</text></g>';
       });
-      svg += '</g>';
     }
-    const defs = '<defs>' + Object.keys(FACTIONS).map(f => '<marker id="arrow-' + f + '" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="' + fcolor(f) + '"/></marker>').join('') + '</defs>';
-    $('#map').innerHTML = '<svg viewBox="-40 -40 1320 950" preserveAspectRatio="xMidYMid meet">' + defs + svg + '</svg>';
+    $('#dyn').innerHTML = s;
   }
 
   // ---------- right column: place / factions
   function renderSide() {
-    $('#tabs').innerHTML = ['place', 'factions'].map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + (t === 'place' ? DIST[focus].n : 'Factions') + '</button>').join('');
-    $('#side').innerHTML = tab === 'place' ? placeHTML() : factionsHTML();
+    if (tab === 'jobs' && S.phase !== 'jobs') tab = 'place';
+    const tabs = (S.phase === 'jobs' && !S.over ? ['jobs'] : []).concat(['place', 'factions']);
+    $('#tabs').innerHTML = tabs.map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + (t === 'jobs' ? 'Jobs ◆' + S.offers.length : t === 'place' ? DIST[focus].n : 'Factions') + '</button>').join('');
+    $('#side').innerHTML = tab === 'jobs' ? jobsHTML() : tab === 'place' ? placeHTML() : factionsHTML();
+  }
+  function jobsHTML() {
+    return '<div class="small" style="margin:6px 0">Factions will pay you to hit their enemies. Or click any place on the map to plan a job of your own.</div>' +
+      S.offers.map(j => '<div class="card offer" data-goto="' + j.target + '">' +
+        '<div class="row"><b>' + esc(j.name) + '</b><span class="small">tier ' + j.tier + '</span></div>' +
+        '<div class="small">For ' + fmt(j.client) + ' · against ' + fmt(j.victim) + ' · ' + DIST[j.district].n + '</div>' +
+        '<div class="small">' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat</div>' +
+        '<div class="btns"><button data-offer="' + j.id + '" class="go">Take the job</button></div></div>').join('') +
+      (S.offers.length ? '' : '<div class="small">No offers this cycle.</div>');
   }
   function placeHTML() {
     const D = DIST[focus];
@@ -800,17 +976,11 @@ function initUI() {
     let html = '';
     if (S.over) html = '<b>The run is over.</b> <button id="showEnd">See how it ended</button>';
     else if (S.phase === 'jobs') {
-      html = '<div class="row"><b>Cycle ' + S.cycle + ': choose a job</b><button id="skipJob">Skip the job this cycle</button></div>' +
-        (S.cycle === 1 ? '<div class="small">Take an offer, or click any place on the map to plan your own job there. Each job shifts how the factions feel about you, and about each other.</div>' : '') +
-        '<div class="offers">' + S.offers.map(j => '<div class="card offer" data-goto="' + j.target + '">' +
-          '<div class="row"><b>' + esc(j.name) + '</b><span class="small">tier ' + j.tier + '</span></div>' +
-          '<div class="small">For ' + fmt(j.client) + ' · against ' + fmt(j.victim) + ' · ' + DIST[j.district].n + '</div>' +
-          '<div class="small">' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat</div>' +
-          '<button data-offer="' + j.id + '">Take the job</button></div>').join('') + '</div>';
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': choose a job</b><span class="small">Pick an offer from the Jobs tab, or click any place on the map.</span><button id="skipJob">Skip this cycle</button></div>';
     } else if (S.phase === 'downtime') {
       const set = Object.keys(S.dt).length, slots = S.crew.length + (spider() ? 1 : 0);
-      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && hands().length < 5 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ' set) → the city moves</button></span></div>' +
-        '<div class="small">Give each of your people one thing to do, and yourself two, using the menus on the cards. Courting a faction is how you buy friends; gathering info makes the next job easier.</div>';
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && hands().length < 5 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
+        '<div class="small">Pick an action on each crew card (you get two). Court factions to buy friends; gather info to make the next job easier.</div>';
     }
     $('#phase').innerHTML = html;
   }
@@ -821,6 +991,7 @@ function initUI() {
   document.body.addEventListener('click', e => {
     const t = e.target.closest('[data-loc],[data-dist],[data-tab],[data-job],[data-offer],[data-goto],#skipJob,#endDT,#recruit,#showEnd');
     if (!t || !modal.classList.contains('hidden')) return;
+    if (e.target.closest('#mapsvg') && $('#mapsvg').dataset.justDragged) return;
     if (t.dataset.offer) { const j = S.offers.find(o => o.id === +t.dataset.offer); if (j) openPlan(j); return; }
     if (t.dataset.job) {
       const id = t.dataset.target, type = t.dataset.job;
@@ -829,7 +1000,7 @@ function initUI() {
     }
     if (t.dataset.loc) { focus = LOCS[t.dataset.loc].d; tab = 'place'; }
     else if (t.dataset.dist) { focus = t.dataset.dist; tab = 'place'; }
-    else if (t.dataset.goto) { focus = LOCS[t.dataset.goto].d; tab = 'place'; }
+    else if (t.dataset.goto) { focus = LOCS[t.dataset.goto].d; tab = 'place'; zoomTo(focus); }
     else if (t.dataset.tab) tab = t.dataset.tab;
     else if (t.id === 'skipJob') { S.phase = 'downtime'; showEntanglement('You keep your heads down this cycle.'); return; }
     else if (t.id === 'recruit') recruit();
@@ -842,6 +1013,7 @@ function initUI() {
     if (t.dataset.dt) { const id = t.dataset.dt; if (t.value) S.dt[id] = { k: t.value, f: t.value === 'court' ? 'watch' : null }; else delete S.dt[id]; render(); }
     if (t.dataset.dtf) { S.dt[t.dataset.dtf].f = t.value; }
   });
+  document.querySelectorAll('.panel .tog').forEach(b => (b.onclick = () => { const p = b.closest('.panel'); p.classList.toggle('collapsed'); b.textContent = p.classList.contains('collapsed') ? '+' : '–'; }));
   $('#btnHelp').onclick = () => help();
   $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); } };
 
@@ -858,7 +1030,7 @@ function initUI() {
   }
 
   function openPlan(j) {
-    focus = j.district;
+    focus = j.district; zoomTo(focus);
     let plan = S.intel ? j.weak : 'stealth'; const chosen = new Set();
     const draw = () => {
       const acts = [...new Set(OBSTACLES[plan].flatMap(o => o.a))];
@@ -945,7 +1117,7 @@ function initUI() {
       '<h3 style="margin-top:12px">The city moves</h3>' + R.map(r => '<div class="rep' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '</div>').join('') +
       '<p><button id="next" class="go">Begin cycle ' + (S.cycle + 1) + '</button></p>');
     R.forEach(r => log(r.t));
-    $('#next').onclick = () => { newCycle(); closeModal(); render(); renderLog(); if (S.over) showEnd(); };
+    $('#next').onclick = () => { newCycle(); tab = 'jobs'; closeModal(); render(); renderLog(); if (S.over) showEnd(); };
     render();
   }
   function showEnd() {
@@ -956,7 +1128,7 @@ function initUI() {
       (S.fallen.length ? '<p class="small">Remembered: ' + S.fallen.map(f => esc(f.name) + ', ' + f.pb + ' (' + f.why + ')').join('; ') + '</p>' : '') +
       '<h2>Past runs</h2><div class="small">' + hist.map(h => h.why + ' — cycle ' + h.cycles + ', ' + (h.turf != null ? h.turf + ' places, ' : '') + h.scores + ' jobs').join('<br>') + '</div>' +
       '<p><button id="again" class="go">New run</button> <button id="close">Look at the map</button></p>');
-    $('#again').onclick = () => { newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); };
+    $('#again').onclick = () => { newRun(); focus = 'rooksend'; tab = 'jobs'; closeModal(); render(); renderLog(); };
     $('#close').onclick = () => { closeModal(); render(); };
   }
   onGameOver = () => {};

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Scoundrels — a crew roguelite</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css?v=mwzknvlr">
+<link rel="stylesheet" href="style.css?v=mwzl2onh">
 </head>
 <body>
 <header id="top">
@@ -15,25 +15,14 @@
     <button id="btnNew">New run</button>
   </div>
 </header>
-<main>
-  <section class="col">
-    <h2>The Crew</h2>
-    <div id="crew"></div>
-  </section>
-  <section class="col mapcol">
-    <div id="phase" class="card"></div>
-    <div id="map"></div>
-  </section>
-  <section class="col">
-    <div id="tabs" class="tabs"></div>
-    <div id="side"></div>
-  </section>
+<main id="stage">
+  <div id="map"></div>
+  <aside class="panel left"><div class="ph"><h2>The Crew</h2><button class="tog" title="Collapse">–</button></div><div class="pbody" id="crew"></div></aside>
+  <div class="panel top"><div class="pbody" id="phase"></div></div>
+  <aside class="panel right"><div class="ph"><div id="tabs" class="tabs"></div><button class="tog" title="Collapse">–</button></div><div class="pbody" id="side"></div></aside>
+  <div class="panel bottom"><div id="log"></div><div class="credits">Mechanics based on <i>Blades in the Dark</i> (bladesinthedark.com), by John Harper / One Seven Design, used under CC BY 3.0. <button id="mapReset">Whole city</button></div></div>
 </main>
-<footer>
-  <div id="log"></div>
-  <div class="credits">Mechanics based on <i>Blades in the Dark</i> (bladesinthedark.com), by John Harper / One Seven Design, used under CC BY 3.0.</div>
-</footer>
 <div id="modal" class="hidden"><div id="modalBox"></div></div>
-<script src="game.js?v=mwzknvlr"></script>
+<script src="game.js?v=mwzl2onh"></script>
 </body>
 </html>
