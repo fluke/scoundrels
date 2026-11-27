@@ -122,7 +122,14 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 #mapsvg .bridge{fill:#ece9e2;stroke:#3a3a3a;stroke-width:2.5}
 #mapsvg .water-label{font:italic 30px var(--body);fill:#8d8a84;letter-spacing:2px;pointer-events:none}
 #mapsvg .focus{fill:none;stroke:var(--red);stroke-width:8;pointer-events:none}
-#mapsvg .move{fill:none;stroke-width:6;stroke-dasharray:14 8;opacity:.9;stroke-linecap:round;pointer-events:none}
+#mapsvg .move{fill:none;stroke-width:5;stroke-linecap:round;pointer-events:none}
+#mapsvg .move-case{fill:none;stroke:#fbfaf7;stroke-width:10;stroke-linecap:round;opacity:.85;pointer-events:none}
+#mapsvg .move.other{stroke-width:3.5;stroke-dasharray:10 7;opacity:.55}
+#mapsvg .move-case.other{stroke-width:7;opacity:.4}
+#mapsvg .move-case.danger{stroke:var(--red);stroke-width:11;opacity:.9}
+#mapsvg .move.mine{stroke-dasharray:none}
+#mapsvg .onmove.other{opacity:.75}
+#mapsvg .onmove{cursor:pointer}
 #mapsvg text{font-family:var(--body);fill:var(--ink);paint-order:stroke;stroke:#ece9e2;stroke-linejoin:round}
 #mapsvg .dlabel{cursor:pointer}
 #mapsvg .dname{font:30px var(--display);letter-spacing:4px;text-anchor:middle;stroke-width:7px}

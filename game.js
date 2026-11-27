@@ -924,7 +924,7 @@ function initUI() {
         '<rect width="40" height="30" fill="#e6e3dc"/><rect x="2.5" y="2.5" width="' + (big ? 28 : 18) + '" height="' + (big ? 18 : 10.5) + '" fill="#bdb9af"/></pattern>' +
         '<clipPath id="clip-' + k + '"><polygon points="' + pts(GEO.cells[k]) + '"/></clipPath>';
     }
-    Object.keys(FACTIONS).forEach(f => (defs += '<marker id="arrow-' + f + '" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="' + fcolor(f) + '"/></marker>'));
+    Object.keys(FACTIONS).concat(['you']).forEach(f => (defs += '<marker id="arrow-' + f + '" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="' + fcolor(f) + '"/></marker>'));
     defs += '</defs>';
     let s = '<rect x="-2000" y="-2000" width="6000" height="6000" fill="#232323"/><rect x="-2000" y="-2000" width="6000" height="6000" fill="url(#water)"/>';
     s += '<polygon class="shore" points="' + pts(GEO.coast) + '"/>';
@@ -1019,15 +1019,30 @@ function initUI() {
     let s = '';
     // the focused district
     s += '<polygon class="focus" points="' + pts(GEO.cells[focus]) + '"/>';
-    // faction moves: from the attacker's nearest holding to the target
-    players().forEach(f => {
-      const g = S.fac[f].goal; if (!g) return;
-      const B = placePos(g.target);
-      const from = holdings(f).map(placePos).sort((a, b) => Math.hypot(a[0] - B[0], a[1] - B[1]) - Math.hypot(b[0] - B[0], b[1] - B[1]))[0];
-      if (!from) return;
-      const dx = B[0] - from[0], dy = B[1] - from[1], d = Math.hypot(dx, dy); if (d < 30) return;
-      const ex = B[0] - (dx / d) * 22, ey = B[1] - (dy / d) * 22, qx = (from[0] + ex) / 2 - dy * 0.18, qy = (from[1] + ey) / 2 + dx * 0.18;
-      s += '<path class="move" d="M' + from[0] + ' ' + from[1] + ' Q' + qx + ' ' + qy + ' ' + ex + ' ' + ey + '" style="stroke:' + fcolor(f) + '" marker-end="url(#arrow-' + f + ')"/>';
+    // every move on the map is an arrow from the mover's nearest place to the target, with its clock riding on the arrow
+    const moves = [];
+    const nearestTo = (ids, B) => ids.map(placePos).sort((a, b) => Math.hypot(a[0] - B[0], a[1] - B[1]) - Math.hypot(b[0] - B[0], b[1] - B[1]))[0];
+    players().forEach(f => { const g = S.fac[f].goal; if (g) moves.push({ who: f, to: g.target, n: g.clock, max: g.max, kind: g.victim === 'you' ? 'danger' : 'other', t: cap(fname(f)) + ' moving on ' + LOCS[g.target].n + ': ' + g.clock + '/' + g.max }); });
+    Object.entries(claims()).forEach(([id, c]) => { if (owner(id) !== 'you') moves.push({ who: 'you', to: id, n: c.clock, max: c.max, kind: 'mine', t: 'You are taking ' + LOCS[id].n + ': ' + c.clock + '/' + c.max }); });
+    if (S.siege) moves.push({ who: 'watch', to: S.siege.target, n: S.siege.clock, max: S.siege.max, kind: 'danger', t: 'The Watch besieges ' + LOCS[S.siege.target].n + ': ' + S.siege.clock + '/' + S.siege.max });
+    const clockMarks = [], sideCount = {};
+    // faint ones first so the ones about you sit on top
+    moves.sort((a, b) => (a.kind === 'other') - (b.kind === 'other')).reverse().forEach(m => {
+      const B = placePos(m.to);
+      const from = nearestTo(m.who === 'you' ? holdings('you').filter(id => id !== m.to) : holdings(m.who), B);
+      let cx, cy;
+      if (from) {
+        const dx = B[0] - from[0], dy = B[1] - from[1], d = Math.hypot(dx, dy), ux = dx / d, uy = dy / d;
+        const sx = from[0] + ux * 18, sy = from[1] + uy * 18, ex = B[0] - ux * 24, ey = B[1] - uy * 24;
+        const bend = Math.min(0.18, 40 / Math.max(d, 1)), qx = (sx + ex) / 2 - dy * bend, qy = (sy + ey) / 2 + dx * bend;
+        const col = m.who === 'you' ? '#141414' : fcolor(m.who);
+        const dPath = 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' Q' + qx.toFixed(1) + ' ' + qy.toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
+        s += '<path class="move-case ' + m.kind + '" d="' + dPath + '"/><path class="move ' + m.kind + '" d="' + dPath + '" style="stroke:' + col + '" marker-end="url(#arrow-' + m.who + ')"/>';
+        // the clock sits on the curve; on short arrows, just short of the target
+        if (d > 120) { cx = 0.25 * sx + 0.5 * qx + 0.25 * ex; cy = 0.25 * sy + 0.5 * qy + 0.25 * ey; }
+        else { const k = (sideCount[m.to] = (sideCount[m.to] || 0) + 1) - 1; cx = B[0] - 46 - k * 38; cy = B[1]; }
+      } else { const k = (sideCount[m.to] = (sideCount[m.to] || 0) + 1) - 1; cx = B[0] - 46 - k * 38; cy = B[1]; }
+      clockMarks.push({ x: cx, y: cy, m });
     });
     const threatened = {}; players().forEach(f => { const g = S.fac[f].goal; if (g) (threatened[g.target] = threatened[g.target] || []).push(f); });
     const offerAt = new Set(S.offers.map(o => o.target));
@@ -1044,16 +1059,7 @@ function initUI() {
           '<text class="pname" x="' + (x + 20) + '" y="' + (y + 5) + '">' + esc(L.n) + (offerAt.has(id) ? ' <tspan class="poffer">◆</tspan>' : '') + '</text></g>';
       });
     }
-    // clocks sit to the left of each pin: yours (black), anyone moving on it (their colour, red ring if it's yours)
-    const clocksAt = {};
-    const add = (id, c) => (clocksAt[id] = clocksAt[id] || []).push(c);
-    Object.entries(claims()).forEach(([id, c]) => add(id, { n: c.clock, max: c.max, color: '#141414', cls: 'mine', t: 'Your clock to take it: ' + c.clock + '/' + c.max }));
-    players().forEach(f => { const g = S.fac[f].goal; if (g) add(g.target, { n: g.clock, max: g.max, color: fcolor(f), cls: g.victim === 'you' ? 'danger' : '', t: cap(fname(f)) + ' moving on it: ' + g.clock + '/' + g.max }); });
-    if (S.siege) add(S.siege.target, { n: S.siege.clock, max: S.siege.max, color: fcolor('watch'), cls: 'danger', t: 'Watch siege: ' + S.siege.clock + '/' + S.siege.max });
-    for (const [id, list] of Object.entries(clocksAt)) {
-      const [x, y] = placePos(id);
-      list.forEach((c, i) => (s += '<g data-loc="' + id + '"><title>' + esc(c.t) + '</title>' + svgClock(x - 46 - i * 38, y, c.n, c.max, c.color, c.cls) + '</g>'));
-    }
+    clockMarks.forEach(({ x, y, m }) => (s += '<g data-loc="' + m.to + '" class="onmove ' + m.kind + '"><title>' + esc(m.t) + '</title>' + svgClock(x, y, m.n, m.max, m.who === 'you' ? '#141414' : fcolor(m.who), m.kind === 'danger' ? 'danger' : m.kind === 'mine' ? 'mine' : '') + '</g>'));
     $('#dyn').innerHTML = s;
   }
 
