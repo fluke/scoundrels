@@ -244,7 +244,7 @@ function threats() {
   return t;
 }
 const HARM = ['', 'Bruised', 'Wounded (−1d)', 'Broken (can\'t work)', 'Dead'];
-const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 6;
+const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 5;
 
 // ================= Helpers =================
 const rnd = () => Math.random();
@@ -398,7 +398,7 @@ function endRun(why) {
   onGameOver();
 }
 const SAVE_KEY = 'scoundrels.save.v3';
-const VERSION = '0.7';
+const VERSION = '0.8';
 function runSummary() {
   if (!S) return '';
   const ending = { win: 'won', crackdown: 'Watch crackdown', nocrew: 'no crew left', lair: 'lair lost', spider: 'the Spider fell' }[S.over] || 'still playing';
@@ -424,7 +424,7 @@ function pickGoal(f) {
   const cands = Object.keys(LOCS).filter(id => {
     const o = owner(id), L = LOCS[id];
     if (o === f || o === 'watch' || !reach.has(L.d)) return false;
-    if (L.kind === 'lair' && S.fac[f].status > -3) return false; // only an open war goes after your lair
+    if (L.kind === 'lair' && S.fac[f].status > -2) return false; // only an open war goes after your lair
     if (o !== 'you' && rel(f, o) >= 2) return false;              // never attack real allies
     return true;
   });
@@ -432,7 +432,7 @@ function pickGoal(f) {
   const top = Math.max(...cands.map(id => grudge(f, id)));
   const t = pick(cands.filter(id => grudge(f, id) >= top - 1));
   const v = owner(t);
-  return { target: t, victim: v, clock: 0, max: LOCS[t].kind === 'lair' ? 12 : v === 'you' ? 6 : FACTIONS[v].tier >= 3 ? 8 : 6 };
+  return { target: t, victim: v, clock: 0, max: LOCS[t].kind === 'lair' ? 8 : v === 'you' ? 6 : FACTIONS[v].tier >= 3 ? 8 : 6 };
 }
 function factionTurn() {
   const R = []; S.flash = [];
@@ -505,7 +505,7 @@ function makeJob(type, target, client, third) {
   const loot = type === 'rob' ? 2 + 2 * tier + (KINDS[L.kind].coin || 0) : type === 'seize' ? 1 + tier : 0;
   const title = JOBS[type].n + ' ' + L.n;
   return { id: nid(), type, target, victim: o, client: client || null, third: third || null, tier,
-    payout: fee + loot, rep: 1 + tier, heat: 1 + Math.ceil(tier / 2),
+    payout: fee + loot, rep: 1 + tier, heat: 2 + Math.ceil(tier / 2),
     weak: L.kind === 'shrine' || o === 'choir' ? 'occult' : pick(Object.keys(PLANS)), name: title, district: L.d };
 }
 function genOffers() {
@@ -529,7 +529,7 @@ function genOffers() {
   return out;
 }
 const claims = () => (S.claims = S.claims || {});
-const claimMax = id => { const F = FACTIONS[owner(id)]; return !F ? 6 : F.tier >= 3 ? 8 : F.tier === 2 ? 6 : 4; };
+const claimMax = id => { const F = FACTIONS[owner(id)]; return !F ? 4 : F.tier >= 3 ? 6 : F.tier === 2 ? 4 : 4; };
 function jobEffects(j) {
   const v = fname(j.victim);
   const e = [];
@@ -1243,7 +1243,7 @@ function initUI() {
       '<p><b>You are the Spider</b>, the mastermind of a small crew. You don\'t go on jobs. You choose them, send your people, and step in when it counts: a flashback to something you arranged earlier, or taking the fall for someone about to get hurt. Both cost <i>your</i> stress. Crack too often, or die, and the run is over.</p>' +
       '<p>Every place in the city belongs to someone. Five factions (and the Watch) hold the turf, and each one is always scheming to take more. You start with one cellar. <b>Hold ' + TURF_WIN + ' places</b> to rule the city.</p>' +
       '<p><b>Each cycle:</b> (1) choose a job — an offer from a faction, or one of your own against any place on the map; (2) the heist plays out and you step in at key moments; (3) the city pushes back; (4) downtime — one action for each of your people, two for you; (5) <b>the factions move</b>.</p>' +
-      '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> ticks your clock on a place, and when it fills the place is yours (a weak gang\'s place takes 4 ticks, a great house\'s 8; a clean job adds 4); <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions you\'ve angered come for your turf, and anyone you take a place from will try to take it back. Put people on <i>Defend</i> in downtime to slow them. Lose your lair and the run is over.</p>' +
+      '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> ticks your clock on a place, and when it fills the place is yours (most places take 4 ticks, a great house\'s 6; a clean job adds 4); <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions you\'ve angered come for your turf, and anyone you take a place from will try to take it back. Put people on <i>Defend</i> in downtime to slow them. Get any faction down to −2 and they\'ll come for your lair itself. Lose it and the run is over.</p>' +
       '<p><b>The map:</b> each district has three places, coloured by owner (black is yours). Arrows show which faction is moving on what, and the pie-shaped clocks beside a place show how far along they are (a red outline means it\'s yours under threat). ◆ marks a job offer. 🔥 is local heat.</p>' +
       '<p><b>Rolls</b> follow Blades rules: d6s equal to the action rating, keep the highest. 6 = success, 4–5 = success at a cost, 1–3 = trouble. <b>Stress</b> at 9 means trauma; four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> fills your wanted level. From wanted 3 the Watch raids one of your places each time it rises; at 4 it lays siege to your lair on a clock of its own. Lie low or bribe the Watch to bring it back down.</p>' +
       '<button id="close">Got it</button> <button id="tut">Replay the tutorial</button>');
