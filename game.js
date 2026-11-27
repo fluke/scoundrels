@@ -2,7 +2,7 @@
 /* Scoundrels — a roguelite crew simulator built on Blades in the Dark style rules.
    Logic first, UI at the bottom. Runs from file:// with no build step. */
 
-// ================= Data =================
+// ================= Rules data =================
 const ATTR = {
   insight: ['hunt', 'study', 'survey', 'tinker'],
   prowess: ['finesse', 'prowl', 'skirmish', 'wreck'],
@@ -37,38 +37,6 @@ const TRAITS = {
 };
 const FIRST = ['Wren','Brask','Sil','Hollis','Mara','Tobin','Vex','Ilsa','Corrin','Jun','Edda','Pell','Ruck','Siv','Nell','Dace','Orla','Kett','Fenn','Lyra','Bram','Quint','Talia','Oskar'];
 const LAST = ['Ashby','Coil','Dunmore','Grell','Hask','Marrow','Penhallow','Quill','Rook','Slate','Tarn','Vane','Crane','Mott','Fell','Harrow'];
-// The city. Everything on the map is driven by this table (and S.dist for live state), so restyling the map
-// or adding factions means extending these entries. Coordinates are in a 1000×1330 view.
-const DIST = {
-  spires:  { n: 'the Spires',  x: 330, y: 170,  wealth: 3, perk: 'Old money. Scores here pay +2 coin.' },
-  saltquay:       { n: 'Saltquay',   x: 385, y: 415,  wealth: 1, perk: 'Fences: side hustles earn +1 coin. Gear and recruits here.', acts: ['acquire', 'recruit'] },
-  gildmoor: { n: 'Gildmoor', x: 620, y: 375,  wealth: 2, perk: 'A discreet physicker works here.', acts: ['recover'] },
-  hollowmere:   { n: 'Hollowmere',  x: 835, y: 455,  wealth: 1, perk: 'Ghost-haunted manors. Targets here are weak to Occult.' },
-  magistry: { n: 'the Magistry', x: 605, y: 590,  wealth: 2, perk: 'The Watch house: bribe the Watch here.', acts: ['bribe'] },
-  rooksend:   { n: "Rook's End", x: 385, y: 600,  wealth: 0, perk: 'Your lair. Lie low and recruit here.', acts: ['recruit'] },
-  lanternside:   { n: 'Lanternside',   x: 150, y: 625,  wealth: 1, perk: 'Pleasure houses: vices here clear +1 stress.' },
-  gutterlights: { n: 'Gutterlights', x: 830, y: 800,  wealth: 1, perk: 'Black market: acquire gear here for free.', acts: ['acquire'] },
-  tallowrow:  { n: 'Tallow Row',  x: 400, y: 800,  wealth: 0, perk: 'Back-alley physicker; desperate recruits.', acts: ['recover', 'recruit'] },
-  cinderhill:   { n: 'Cinderhill',   x: 630, y: 880,  wealth: 0, perk: 'Labour gangs: recruiting here is free.', acts: ['recruit'] },
-  fenmarch: { n: 'Fenmarch', x: 130, y: 930,  wealth: 0, perk: 'Quiet farmland: lying low here removes +1 heat.' },
-  gallowgate:   { n: 'Gallowgate',   x: 430, y: 1120, wealth: 0, perk: 'The Pit, the city prison. Its guards take bribes too.', acts: ['bribe'] },
-};
-const ROADS = [
-  ['spires', 'saltquay'], ['spires', 'gildmoor'], ['saltquay', 'gildmoor'], ['saltquay', 'rooksend'],
-  ['gildmoor', 'magistry'], ['gildmoor', 'hollowmere'], ['hollowmere', 'magistry'], ['hollowmere', 'gutterlights'],
-  ['magistry', 'rooksend'], ['magistry', 'cinderhill'], ['magistry', 'gutterlights'], ['rooksend', 'lanternside'],
-  ['rooksend', 'tallowrow'], ['lanternside', 'tallowrow'], ['lanternside', 'fenmarch'], ['tallowrow', 'cinderhill'],
-  ['tallowrow', 'gallowgate'], ['cinderhill', 'gutterlights'], ['cinderhill', 'gallowgate'], ['fenmarch', 'gallowgate'],
-];
-const LAIR = 'rooksend', TURF_WIN = 7, TRAVEL_DAYS = 0.4;
-const near = d => ROADS.filter(r => r.includes(d)).map(r => (r[0] === d ? r[1] : r[0]));
-function hops(a, b) {
-  if (a === b) return 0;
-  const seen = new Set([a]); let frontier = [a], n = 0;
-  while (frontier.length) { n++; const next = []; for (const f of frontier) for (const g of near(f)) { if (g === b) return n; if (!seen.has(g)) { seen.add(g); next.push(g); } } frontier = next; }
-  return 99;
-}
-const RIVAL = 'the Grey Lanterns';
 const PLANS = {
   stealth:   { n: 'Stealth',   hint: 'Prowl, Finesse, Tinker, Survey' },
   assault:   { n: 'Assault',   hint: 'Skirmish, Wreck, Command — +2 heat' },
@@ -116,25 +84,77 @@ const COMPLICATIONS = [
   { n: 'Complication: the mark came home early', a: ['sway', 'finesse', 'command'] },
   { n: 'Complication: something stirs in the walls', a: ['attune', 'skirmish', 'prowl'] },
 ];
-const TARGETS = [
-  ['a tallow merchant\'s strongbox', 'the Saltworks payroll', 'a fence\'s back room', 'a gambling den\'s take'],
-  ['a councillor\'s townhouse', 'the customs house ledgers', 'a smuggler\'s bonded warehouse', 'a duelling club\'s purse'],
-  ['the Lanternside bank vault', 'a noble\'s winter gala', 'the Ashen Chapel reliquary', 'a whale-oil refinery'],
-  ['the Magistrate\'s archive', 'the storm-tower treasury', 'the Grey Lanterns\' counting house'],
+
+// ================= The city =================
+// Everything on the map is driven by these tables plus live state in S.loc / S.fac.
+const FACTIONS = {
+  watch:    { n: 'the City Watch',    short: 'Watch',    color: '#9aa7b4', tier: 3, d: 'The law, such as it is. Their posts can\'t be taken; they answer heat.', fixed: true },
+  varrow:   { n: 'House Varrow',      short: 'Varrow',   color: '#a77bd0', tier: 3, d: 'Old nobility with old grudges and deep pockets.' },
+  guild:    { n: 'the Tallow Guild',  short: 'Guild',    color: '#c9a063', tier: 2, d: 'Merchants and chandlers, and the muscle they hire.' },
+  lanterns: { n: 'the Grey Lanterns', short: 'Lanterns', color: '#5b9bd0', tier: 2, d: 'Smugglers who run the canals after dark.' },
+  choir:    { n: 'the Ashen Choir',   short: 'Choir',    color: '#d0603f', tier: 1, d: 'A death-cult that bargains with ghosts.' },
+  kings:    { n: 'the Gutter Kings',  short: 'Kings',    color: '#6fb56a', tier: 1, d: 'A street gang: numerous, hungry and vicious.' },
+};
+const YOU = { n: 'your crew', short: 'You', color: '#e8b84a' };
+const fname = f => (f === 'you' ? YOU.n : FACTIONS[f].n);
+const fcolor = f => (f === 'you' ? YOU.color : FACTIONS[f].color);
+const KINDS = {
+  lair:       { n: 'Lair',       d: 'Your base. Lose it and the run is over.' },
+  den:        { n: 'Den',        d: '+1 coin each cycle', coin: 1 },
+  fence:      { n: 'Fence',      d: '+1 coin each cycle and +1 coin on every job', coin: 1 },
+  manor:      { n: 'Manor',      d: '+2 coin each cycle', coin: 2 },
+  warehouse:  { n: 'Warehouse',  d: '+1 gear each cycle' },
+  infirmary:  { n: 'Infirmary',  d: 'Recovering costs nothing' },
+  tavern:     { n: 'Tavern',     d: '+1 coin each cycle; vices clear +1 stress', coin: 1 },
+  informants: { n: 'Informants', d: '+1d on every engagement roll' },
+  shrine:     { n: 'Shrine',     d: '+1 rep each cycle' },
+  watchhouse: { n: 'Watch post', d: 'The Watch\'s. Can\'t be taken.' },
+};
+const DIST = {
+  spires:       { n: 'the Spires',  x: 330, y: 170,  locs: [['Varrow Manor', 'manor', 'varrow'], ['the Crown Exchange', 'manor', 'varrow'], ['Spirewatch Barracks', 'watchhouse', 'watch']] },
+  saltquay:     { n: 'Saltquay',    x: 385, y: 415,  locs: [['Bonded Warehouse Nine', 'warehouse', 'lanterns'], ['the Drowned Rat', 'tavern', 'lanterns'], ['the Fishmarket Fence', 'fence', 'lanterns']] },
+  gildmoor:     { n: 'Gildmoor',    x: 620, y: 375,  locs: [['the Gilded Physick', 'infirmary', 'varrow'], ['the Velvet Rooms', 'den', 'varrow'], ['Gildmoor Bank', 'manor', 'guild']] },
+  hollowmere:   { n: 'Hollowmere',  x: 835, y: 455,  locs: [['the Chapel of Ash', 'shrine', 'choir'], ['Hollow Manor', 'manor', 'choir'], ['the Bone Orchard', 'informants', 'choir']] },
+  magistry:     { n: 'the Magistry', x: 605, y: 590, locs: [['the Watch House', 'watchhouse', 'watch'], ['the Hall of Records', 'informants', 'guild'], ['the Guildhall', 'manor', 'guild']] },
+  rooksend:     { n: "Rook's End",  x: 385, y: 600,  locs: [['the Cellar', 'lair', 'you'], ['the Crooked Rook', 'tavern', 'kings'], ['Mother Gant\'s Pawnshop', 'fence', 'kings']] },
+  lanternside:  { n: 'Lanternside', x: 150, y: 625,  locs: [['the Lantern Houses', 'den', 'lanterns'], ['the Silk Row Baths', 'den', 'guild'], ['the Canal Docks', 'warehouse', 'lanterns']] },
+  gutterlights: { n: 'Gutterlights', x: 830, y: 800, locs: [['the Night Bazaar', 'fence', 'kings'], ['the Smoke Den', 'den', 'kings'], ['Sister Moll\'s Clinic', 'infirmary', 'choir']] },
+  tallowrow:    { n: 'Tallow Row',  x: 400, y: 800,  locs: [['the Tallow Works', 'warehouse', 'guild'], ['the Chandler\'s Rest', 'tavern', 'guild'], ['the Whispering Wall', 'informants', 'kings']] },
+  cinderhill:   { n: 'Cinderhill',  x: 630, y: 880,  locs: [['the Cinder Foundry', 'warehouse', 'guild'], ['the Pit Fights', 'den', 'kings'], ['the Miners\' Hall', 'tavern', 'kings']] },
+  fenmarch:     { n: 'Fenmarch',    x: 130, y: 930,  locs: [['the Marsh Shrine', 'shrine', 'choir'], ['the Fen Farms', 'manor', 'choir'], ['Smugglers\' Creek', 'warehouse', 'lanterns']] },
+  gallowgate:   { n: 'Gallowgate',  x: 430, y: 1120, locs: [['the Pit', 'watchhouse', 'watch'], ['the Gallows Market', 'fence', 'kings'], ['the Hangman\'s Inn', 'tavern', 'lanterns']] },
+};
+const ROADS = [
+  ['spires', 'saltquay'], ['spires', 'gildmoor'], ['saltquay', 'gildmoor'], ['saltquay', 'rooksend'],
+  ['gildmoor', 'magistry'], ['gildmoor', 'hollowmere'], ['hollowmere', 'magistry'], ['hollowmere', 'gutterlights'],
+  ['magistry', 'rooksend'], ['magistry', 'cinderhill'], ['magistry', 'gutterlights'], ['rooksend', 'lanternside'],
+  ['rooksend', 'tallowrow'], ['lanternside', 'tallowrow'], ['lanternside', 'fenmarch'], ['tallowrow', 'cinderhill'],
+  ['tallowrow', 'gallowgate'], ['cinderhill', 'gutterlights'], ['cinderhill', 'gallowgate'], ['fenmarch', 'gallowgate'],
 ];
-const ACTS = {
-  move:    { n: 'Move here',       days: 0,   d: 'travel only' },
-  hustle:  { n: 'Side hustle',     days: 2,   a: ['consort', 'sway', 'finesse'], d: 'earn 1–3 coin' },
-  acquire: { n: 'Acquire gear',    days: 1.5, a: ['tinker', 'consort', 'finesse'], cost: 1, d: 'gain gear (pays for flashbacks)' },
-  vice:    { n: 'Indulge vice',    days: 1,   d: 'clear stress; overindulging causes trouble' },
-  recover: { n: 'See the physicker', days: 2, cost: 1, d: 'heal one level of harm' },
-  lielow:  { n: 'Lie low',         days: 2,   d: '−2 heat (on your turf)' },
-  bribe:   { n: 'Bribe the Watch', days: 1,   a: ['consort', 'sway'], cost: 2, d: '−1 to −4 heat' },
-  recruit: { n: 'Recruit',         days: 2,   a: ['consort', 'command', 'sway'], cost: 2, d: 'a new scoundrel joins (max 6)' },
-  strike:  { n: 'Strike the rival', days: 2,  a: ['skirmish', 'wreck', 'command'], d: 'break their hold on this district; risky' },
+const LOCS = {};
+Object.entries(DIST).forEach(([d, D]) => D.locs.forEach(([n, kind, owner], i) => (LOCS[d + '.' + i] = { id: d + '.' + i, d, n, kind, owner0: owner })));
+const near = d => ROADS.filter(r => r.includes(d)).map(r => (r[0] === d ? r[1] : r[0]));
+const STATUS = { '-3': 'At war', '-2': 'Hostile', '-1': 'Wary', '0': 'Neutral', '1': 'Helpful', '2': 'Friendly', '3': 'Allied' };
+const RELW = { '-3': 'at war with', '-2': 'hostile to', '-1': 'wary of', '0': 'neutral to', '1': 'friendly with', '2': 'allied with', '3': 'sworn to' };
+const START_RELS = [['lanterns', 'kings', -2], ['varrow', 'choir', -2], ['guild', 'kings', -1], ['guild', 'varrow', 1], ['lanterns', 'guild', -1], ['choir', 'kings', 1], ['varrow', 'lanterns', -1]];
+const JOBS = {
+  rob:      { n: 'Rob',      d: 'Take what they have. Pays in coin; they\'ll hold it against you.' },
+  sabotage: { n: 'Sabotage', d: 'Wreck their current scheme: their goal loses 3 progress and they lose a turn.' },
+  seize:    { n: 'Seize',    d: 'Take the place for yourself. They will not forgive it.' },
+  frame:    { n: 'Frame',    d: 'Pin it on another faction. The two of them grow to hate each other; you stay clean.' },
+};
+const DT = {
+  vice:    { n: 'Indulge vice',     d: 'clear stress' },
+  recover: { n: 'Recover',          d: 'heal one level of harm (1 coin; free with an infirmary)' },
+  train:   { n: 'Train',            d: '+2 xp' },
+  acquire: { n: 'Acquire gear',     a: ['tinker', 'consort', 'finesse'], d: '+1–2 gear' },
+  info:    { n: 'Gather info',      a: ['survey', 'study', 'consort'], d: '+1–2 intel for the next job' },
+  lielow:  { n: 'Lie low',          d: '−3 heat' },
+  hustle:  { n: 'Work the streets', a: ['consort', 'sway', 'finesse'], d: '+1–3 coin' },
+  court:   { n: 'Court a faction',  a: ['consort', 'sway', 'command'], d: 'raise your standing with them (the Watch: lowers heat)' },
 };
 const HARM = ['', 'Bruised', 'Wounded (−1d)', 'Broken (can\'t work)', 'Dead'];
-const DAY_MS = 7000, HEAT_MAX = 9, WANTED_MAX = 4, STRESS_MAX = 9;
+const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 8;
 
 // ================= Helpers =================
 const rnd = () => Math.random();
@@ -143,6 +163,7 @@ const pick = arr => arr[Math.floor(rnd() * arr.length)];
 const shuffle = arr => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const d6 = () => rint(1, 6);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function roll(n) {
   const dice = n > 0 ? Array.from({ length: n }, d6) : [d6(), d6()];
   const best = n > 0 ? Math.max(...dice) : Math.min(...dice);
@@ -155,53 +176,57 @@ const showDice = r => r.dice.map(x => FACES[x]).join('');
 // ================= State =================
 let S = null;
 const nid = () => S.nextId++;
-const tier = () => (S.rep >= 14 ? 2 : S.rep >= 6 ? 1 : 0);
 const member = id => S.crew.find(m => m.id === id);
-const score = id => S.scores.find(s => s.id === id);
+const owner = id => S.loc[id].owner;
+const holdings = f => Object.keys(LOCS).filter(id => S.loc[id].owner === f);
+const turf = () => holdings('you').length;
+const has = kind => holdings('you').some(id => LOCS[id].kind === kind);
+const alive = f => f === 'watch' || holdings(f).length > 0;
+const players = () => Object.keys(FACTIONS).filter(f => f !== 'watch' && alive(f));
+const relKey = (a, b) => [a, b].sort().join('|');
+const rel = (a, b) => S.rel[relKey(a, b)] || 0;
+function setRel(a, b, v) { S.rel[relKey(a, b)] = clamp(v, -3, 3); }
+function setStatus(f, v) {
+  if (f === 'watch') return;
+  const before = S.fac[f].status; S.fac[f].status = clamp(v, -3, 3);
+  if (S.fac[f].status === -3 && before > -3) log(cap(fname(f)) + ' declare war on you.');
+  if (S.fac[f].status === 3 && before < 3) log(cap(fname(f)) + ' now count you as allies.');
+}
 let logHook = () => {};
-function log(msg) { S.log.unshift('Day ' + Math.floor(S.time) + ' — ' + msg); S.log.length = Math.min(S.log.length, 80); logHook(msg); }
+function log(msg) { S.log.unshift('Cycle ' + S.cycle + ' — ' + msg); S.log.length = Math.min(S.log.length, 120); logHook(msg); }
 
 function makeMember(pb) {
   pb = pb || pick(Object.keys(PLAYBOOKS));
   const actions = {}; ALL_ACTIONS.forEach(a => (actions[a] = 0));
   Object.assign(actions, PLAYBOOKS[pb].a);
-  // one extra dot somewhere, so two of a playbook aren't identical
   const extra = pick(ALL_ACTIONS); actions[extra] = Math.min(3, actions[extra] + 1);
   const used = new Set(S.crew.map(m => m.name.split(' ')[0]));
   const first = pick(FIRST.filter(f => !used.has(f))) || pick(FIRST);
   const m = { id: nid(), name: first + ' ' + pick(LAST), pb, actions, vice: pick(VICES), stress: 0, harm: 0,
-    traumas: [], traits: [], bond: null, xp: 0, busy: null, out: false, scores: 0, loc: LAIR };
+    traumas: [], traits: [], bond: null, xp: 0, out: false, scores: 0 };
   if (rnd() < 0.6) m.traits.push(pick(Object.keys(TRAITS)));
   const others = S.crew.filter(o => !o.bond);
   if (others.length && rnd() < 0.35) { const o = pick(others); m.bond = o.id; o.bond = m.id; }
   return m;
 }
-function attr(m, name) { return ATTR[name].filter(a => m.actions[a] > 0).length; }
-
-function makeScore() {
-  const open = Object.keys(DIST).filter(d => DIST[d].wealth <= tier() + 1 && d !== LAIR);
-  const d = pick(open);
-  const t = DIST[d].wealth;
-  return { id: nid(), name: cap(pick(TARGETS[t])), district: d, tier: t,
-    payout: 2 + t * 2 + rint(0, 2) + (d === 'spires' ? 2 : 0), rep: 1 + t, heat: 2 + t,
-    weak: d === 'hollowmere' ? 'occult' : pick(Object.keys(PLANS)), intel: 0, expires: Math.floor(S.time) + rint(5, 8) };
-}
-const owner = d => S.dist[d].owner;
-const turf = () => Object.keys(S.dist).filter(d => owner(d) === 'you').length;
-const rivalTurf = s => owner(s.district) === 'rival';
+const attr = (m, name) => ATTR[name].filter(a => m.actions[a] > 0).length;
 
 function newRun() {
-  S = { time: 1, coin: 4, gear: 1, rep: 0, heat: 0, wanted: 0, rival: 2, rivalMax: 8,
-    crew: [], acts: [], scores: [], log: [], fallen: [], nextId: 1, over: null, inHeist: false, scoresDone: 0, dist: {} };
-  Object.keys(DIST).forEach(d => (S.dist[d] = { owner: null, heat: 0 }));
-  S.dist[LAIR].owner = 'you';
-  shuffle(['hollowmere', 'gutterlights', 'cinderhill', 'fenmarch', 'gildmoor', 'gallowgate']).slice(0, 3).forEach(d => (S.dist[d].owner = 'rival'));
+  S = { cycle: 1, phase: 'jobs', coin: 4, gear: 1, intel: 0, rep: 0, heat: 0, wanted: 0,
+    crew: [], loc: {}, dheat: {}, fac: {}, rel: {}, offers: [], dt: {}, log: [], fallen: [], report: [], flash: [],
+    nextId: 1, over: null, scoresDone: 0, inHeist: false };
+  Object.values(LOCS).forEach(L => (S.loc[L.id] = { owner: L.owner0 }));
+  Object.keys(DIST).forEach(d => (S.dheat[d] = 0));
+  Object.keys(FACTIONS).forEach(f => (S.fac[f] = { status: 0, goal: null, stalled: false }));
+  START_RELS.forEach(([a, b, v]) => setRel(a, b, v));
+  S.fac.kings.status = -1; // you set up on their turf
   shuffle(Object.keys(PLAYBOOKS)).slice(0, 3).forEach(pb => S.crew.push(makeMember(pb)));
-  for (let i = 0; i < 3; i++) S.scores.push(makeScore());
-  log('Your crew claims a cold cellar in ' + DIST[LAIR].n + '. ' + cap(RIVAL) + ' hold ' + Object.keys(S.dist).filter(d => owner(d) === 'rival').map(d => DIST[d].n).join(', ') + '.');
+  players().forEach(f => (S.fac[f].goal = pickGoal(f)));
+  S.offers = genOffers();
+  log('Your crew takes a cold cellar in Rook\'s End, on Gutter Kings ground. Every corner of this city belongs to someone.');
 }
 
-// ---- dice for a member on an action, with all modifiers
+// ---- dice for a member on an action
 function diceFor(m, action) {
   let d = m.actions[action] || 0;
   if (m.harm >= 2) d -= 1;
@@ -225,14 +250,13 @@ function addStress(m, n, onScore) {
   if (m.stress >= STRESS_MAX) {
     m.stress = 0;
     const t = pick(Object.keys(TRAUMAS).filter(t => !m.traumas.includes(t)));
-    m.traumas.push(t);
-    m.out = true;
+    m.traumas.push(t); m.out = true;
     log(m.name + ' breaks under the strain — gains trauma: ' + t + '.');
-    if (m.traumas.length >= 4) { m.retiring = true; }
+    if (m.traumas.length >= 4) m.retiring = true;
   }
 }
 function addHarm(m, level) {
-  // severe harm to someone already wounded is fatal: Darkest Dungeon's death's door
+  // severe harm to someone already wounded is fatal
   const next = level >= 3 && m.harm >= 2 ? 4 : m.harm >= level ? m.harm + 1 : level;
   m.harm = Math.min(4, next);
   if (m.harm >= 3) m.out = true;
@@ -240,225 +264,279 @@ function addHarm(m, level) {
 }
 function addHeat(n) {
   S.heat += n;
-  while (S.heat >= HEAT_MAX) {
-    S.heat -= HEAT_MAX; S.wanted += 1;
-    log('Wanted level rises to ' + S.wanted + '. The Watch is circling.');
-  }
+  while (S.heat >= HEAT_MAX) { S.heat -= HEAT_MAX; S.wanted += 1; log('Wanted level rises to ' + S.wanted + '. The Watch is circling.'); }
   if (S.heat < 0) S.heat = 0;
   if (S.wanted >= WANTED_MAX) endRun('crackdown');
 }
-function addRival(n) {
-  S.rival = Math.max(0, S.rival + n);
-  if (S.rival >= S.rivalMax) { S.rival = 0; rivalStrike(); }
-}
-function rivalStrike() {
-  const theirs = Object.keys(S.dist).filter(d => owner(d) === 'rival');
-  const targets = [...new Set(theirs.flatMap(near))].filter(d => owner(d) !== 'rival' && d !== LAIR);
-  if (targets.length && rnd() < 0.7) {
-    const mine = targets.filter(d => owner(d) === 'you');
-    const d = mine.length ? pick(mine) : pick(targets);
-    log(cap(RIVAL) + ' take ' + DIST[d].n + (owner(d) === 'you' ? ' from you!' : '.'));
-    S.dist[d].owner = 'rival';
-    return;
-  }
-  rivalStrikeOld();
-}
-function rivalStrikeOld() {
-  const idle = S.crew.filter(m => !m.busy);
-  const r = rnd();
-  if (r < 0.35 && S.coin > 0) { const lost = Math.min(S.coin, rint(2, 4)); S.coin -= lost; log(cap(RIVAL) + ' raid your stash: −' + lost + ' coin.'); }
-  else if (r < 0.7 && idle.length) { const m = pick(idle); addHarm(m, 2); log(cap(RIVAL) + ' jump ' + m.name + ' in an alley: ' + HARM[m.harm] + '.'); checkDeaths(); }
-  else { addHeat(3); log(cap(RIVAL) + ' tip off the Watch about you: +3 heat.'); }
-}
 function removeMember(m, why) {
   S.crew = S.crew.filter(x => x !== m);
-  S.acts = S.acts.filter(a => a.mid !== m.id);
+  delete S.dt[m.id];
   S.crew.forEach(o => { if (o.bond === m.id) o.bond = null; });
-  S.fallen.push({ name: m.name, pb: m.pb, why, day: Math.floor(S.time) });
+  S.fallen.push({ name: m.name, pb: m.pb, why, cycle: S.cycle });
   log(m.name + ' ' + why + '.');
 }
 function checkDeaths() {
   S.crew.filter(m => m.harm >= 4).forEach(m => removeMember(m, 'is dead'));
-  S.crew.filter(m => m.retiring && !m.busy).forEach(m => removeMember(m, 'has had enough and leaves the life'));
+  S.crew.filter(m => m.retiring && !S.inHeist).forEach(m => removeMember(m, 'has had enough and leaves the life'));
   if (!S.over && S.crew.length === 0) endRun('nocrew');
 }
+function checkWin() { if (!S.over && turf() >= TURF_WIN) endRun('win'); }
+let onGameOver = () => {};
 function endRun(why) {
   if (S.over) return;
   S.over = why;
   const hist = loadHistory();
-  hist.unshift({ why, days: Math.floor(S.time), rep: S.rep, scores: S.scoresDone, at: Date.now() });
-  try { localStorage.setItem('scoundrels.history', JSON.stringify(hist.slice(0, 20))); localStorage.removeItem('scoundrels.save.v2'); } catch (e) {}
-  ui.gameOver && ui.gameOver();
+  hist.unshift({ why, cycles: S.cycle, turf: turf(), rep: S.rep, scores: S.scoresDone, at: Date.now() });
+  try { localStorage.setItem('scoundrels.history', JSON.stringify(hist.slice(0, 20))); localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  onGameOver();
 }
-function checkWin() { if (!S.over && turf() >= TURF_WIN) endRun('win'); }
+const SAVE_KEY = 'scoundrels.save.v3';
 function loadHistory() { try { return JSON.parse(localStorage.getItem('scoundrels.history') || '[]'); } catch (e) { return []; } }
-function save() { if (S.over) return; try { localStorage.setItem('scoundrels.save.v2', JSON.stringify(S)); } catch (e) {} }
-function load() { try { const s = JSON.parse(localStorage.getItem('scoundrels.save.v2')); if (s && s.crew) { S = s; return true; } } catch (e) {} return false; }
+function save() { if (S.over || S.inHeist) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+function load() { try { const s = JSON.parse(localStorage.getItem(SAVE_KEY)); if (s && s.fac) { S = s; return true; } } catch (e) {} return false; }
 
-// ================= Downtime =================
-function actCost(key, d) {
-  if (key === 'acquire' && d === 'gutterlights') return 0;
-  if (key === 'recruit' && d === 'cinderhill') return 0;
-  return ACTS[key].cost || 0;
+// ================= Factions =================
+// How much faction f wants to hurt whoever owns location id (higher = more)
+function grudge(f, id) { const o = owner(id); return o === 'you' ? -S.fac[f].status : -rel(f, o); }
+function pickGoal(f) {
+  const mine = holdings(f); if (!mine.length) return null;
+  const myD = new Set(mine.map(id => LOCS[id].d));
+  const reach = new Set([...myD, ...[...myD].flatMap(near)]);
+  const cands = Object.keys(LOCS).filter(id => {
+    const o = owner(id), L = LOCS[id];
+    if (o === f || o === 'watch' || !reach.has(L.d)) return false;
+    if (L.kind === 'lair' && S.fac[f].status > -3) return false; // only an open war goes after your lair
+    if (o !== 'you' && rel(f, o) >= 2) return false;              // never attack real allies
+    return true;
+  });
+  if (!cands.length) return null;
+  const top = Math.max(...cands.map(id => grudge(f, id)));
+  const t = pick(cands.filter(id => grudge(f, id) >= top - 1));
+  const v = owner(t);
+  return { target: t, victim: v, clock: 0, max: LOCS[t].kind === 'lair' ? 12 : v === 'you' ? 6 : FACTIONS[v].tier >= 3 ? 8 : 6 };
 }
-function placeOK(key, d, m) {
-  const D = DIST[d], o = owner(d);
-  switch (key) {
-    case 'move': return m.loc !== d;
-    case 'vice': return true;
-    case 'hustle': return o !== 'rival';
-    case 'lielow': return o === 'you';
-    case 'strike': return o === 'rival';
-    default: return !!(D.acts && D.acts.includes(key));
+function factionTurn() {
+  const R = []; S.flash = [];
+  for (const f of shuffle(players())) {
+    const F = S.fac[f];
+    if (!F.goal || owner(F.goal.target) !== F.goal.victim) F.goal = pickGoal(f);
+    if (!F.goal) continue;
+    const g = F.goal, L = LOCS[g.target];
+    if (F.stalled) { F.stalled = false; R.push({ f, t: cap(fname(f)) + ' are still picking up the pieces after your sabotage.' }); continue; }
+    const r = roll(FACTIONS[f].tier);
+    let ticks = r.best === 6 ? 3 : r.best >= 4 ? 2 : 1;
+    if (g.victim !== 'you' && rel(f, g.victim) <= -3) ticks++;
+    if (g.victim === 'you' && F.status <= -3) ticks++;
+    g.clock = Math.min(g.max, g.clock + ticks);
+    if (g.clock >= g.max) {
+      S.loc[g.target].owner = f; S.flash.push(g.target);
+      if (g.victim === 'you') {
+        setStatus(f, F.status - 1);
+        R.push({ f, t: cap(fname(f)) + ' take ' + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
+        if (L.kind === 'lair') { R.push({ f, t: 'Your lair has fallen.', bad: true }); S.report = R; endRun('lair'); return R; }
+      } else {
+        setRel(f, g.victim, rel(f, g.victim) - 1);
+        R.push({ f, t: cap(fname(f)) + ' seize ' + L.n + ' in ' + DIST[L.d].n + ' from ' + fname(g.victim) + '.' });
+        if (!alive(g.victim)) R.push({ f: g.victim, t: cap(fname(g.victim)) + ' have lost their last holding. They are finished.', bad: true });
+      }
+      F.goal = pickGoal(f);
+    } else {
+      R.push({ f, t: cap(fname(f)) + ' move on ' + L.n + ' (' + (g.victim === 'you' ? 'yours' : FACTIONS[g.victim].short) + '): ' + g.clock + '/' + g.max + '.', warn: g.victim === 'you' });
+    }
   }
+  // the city shifts: common enemies draw factions together, old feuds flare
+  const P = players();
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    const a = P[i], b = P[j];
+    const common = P.find(c => c !== a && c !== b && rel(a, c) <= -2 && rel(b, c) <= -2);
+    if (common && rel(a, b) < 2 && rnd() < 0.3) { setRel(a, b, rel(a, b) + 1); R.push({ f: a, t: cap(fname(a)) + ' and ' + fname(b) + ' find common cause against ' + fname(common) + '.' }); }
+  }
+  if (P.length >= 2 && rnd() < 0.5) {
+    const [a, b] = shuffle(P);
+    setRel(a, b, rel(a, b) - 1);
+    R.push({ f: a, t: 'A brawl between ' + fname(a) + ' and ' + fname(b) + ' leaves bad blood (' + RELW[rel(a, b)] + ').' });
+  }
+  // grudges against you get acted on
+  P.filter(f => S.fac[f].status <= -3 && (!S.fac[f].goal || S.fac[f].goal.victim !== 'you')).forEach(f => {
+    const g = pickGoal(f); if (g && g.victim === 'you') { S.fac[f].goal = g; R.push({ f, t: cap(fname(f)) + ' turn their attention to you: they want ' + LOCS[g.target].n + '.', warn: true }); }
+  });
+  S.report = R;
+  return R;
 }
-function canStart(m, key, d) {
-  if (!m || m.busy || S.over || !d) return false;
-  if (S.coin < actCost(key, d)) return false;
-  if (!placeOK(key, d, m)) return false;
-  if (m.harm >= 3 && !['recover', 'vice', 'lielow', 'move'].includes(key)) return false;
-  if (key === 'recover' && m.harm === 0) return false;
-  if (key === 'vice' && m.stress === 0) return false;
-  if (key === 'recruit' && S.crew.length + S.acts.filter(a => a.key === 'recruit').length >= 6) return false;
+
+// ================= Jobs =================
+function makeJob(type, target, client, third) {
+  const o = owner(target), L = LOCS[target], tier = FACTIONS[o].tier;
+  const fee = client ? 2 + tier : 0;
+  const loot = type === 'rob' ? 2 + 2 * tier + (KINDS[L.kind].coin || 0) : 0;
+  const title = JOBS[type].n + ' ' + L.n;
+  return { id: nid(), type, target, victim: o, client: client || null, third: third || null, tier,
+    payout: fee + loot, rep: 1 + tier, heat: 1 + tier + (type === 'seize' ? 1 : 0),
+    weak: L.kind === 'shrine' || o === 'choir' ? 'occult' : pick(Object.keys(PLANS)), name: title, district: L.d };
+}
+function genOffers() {
+  const out = [], P = players();
+  for (let tries = 0; out.length < 3 && tries < 40; tries++) {
+    const clients = P.filter(c => S.fac[c].status >= -1);
+    if (!clients.length) break;
+    const c = pick(clients);
+    const enemies = P.filter(t => t !== c && rel(c, t) <= 0).sort((a, b) => rel(c, a) - rel(c, b));
+    if (!enemies.length) continue;
+    const t = rnd() < 0.7 ? enemies[0] : pick(enemies);
+    const locs = holdings(t).filter(id => LOCS[id].kind !== 'watchhouse');
+    if (!locs.length) continue;
+    const target = pick(locs);
+    if (out.some(j => j.target === target)) continue;
+    const type = pick(['rob', 'rob', 'sabotage', 'seize', 'frame']);
+    let third = null;
+    if (type === 'frame') { const th = P.filter(x => x !== c && x !== t); if (!th.length) continue; third = pick(th); }
+    out.push(makeJob(type, target, c, third));
+  }
+  return out;
+}
+function jobEffects(j) {
+  const v = fname(j.victim);
+  const e = [];
+  if (j.type === 'rob') e.push('+' + j.payout + ' coin', v + ' −1');
+  if (j.type === 'sabotage') e.push(v + ' lose 3 progress and a turn', v + ' −1');
+  if (j.type === 'seize') e.push('the place becomes yours', v + ' −2');
+  if (j.type === 'frame') e.push(v + ' and ' + fname(j.third) + ' −2 to each other', 'you stay clean (unless it goes loud)');
+  if (j.client) e.push(fname(j.client) + ' +1' + (j.type !== 'rob' ? ', pay ' + j.payout + ' coin' : ''));
+  return e.join(' · ');
+}
+function engagementDice(j, plan) {
+  const parts = [['base', 1]];
+  if (S.intel) parts.push(['intel', Math.min(2, S.intel)]);
+  if (has('informants')) parts.push(['informants', 1]);
+  if (j.client && S.fac[j.client].status >= 2) parts.push(['friends inside', 1]);
+  if (plan === j.weak && S.intel) parts.push(['weakness', 1]);
+  if (j.tier >= 3) parts.push(['hard target', -1]);
+  if (S.dheat[j.district] >= 3) parts.push(['local heat', -1]);
+  return { n: parts.reduce((a, p) => a + p[1], 0), parts };
+}
+function applyJob(j, outcome, loud) {
+  const v = j.victim, lines = [];
+  if (outcome === 'success') {
+    if (j.type === 'rob') setStatus(v, S.fac[v].status - 1);
+    if (j.type === 'sabotage') { const g = S.fac[v].goal; if (g) g.clock = Math.max(0, g.clock - 3); S.fac[v].stalled = true; setStatus(v, S.fac[v].status - 1); lines.push(cap(fname(v)) + '\'s plans are in ruins.'); }
+    if (j.type === 'seize') {
+      S.loc[j.target].owner = 'you'; S.flash = [j.target]; setStatus(v, S.fac[v].status - 2);
+      lines.push(LOCS[j.target].n + ' is yours now.');
+      if (!alive(v)) lines.push(cap(fname(v)) + ' have lost their last holding. They are finished.');
+    }
+    if (j.type === 'frame') {
+      setRel(v, j.third, rel(v, j.third) - 2);
+      lines.push(cap(fname(v)) + ' blame ' + fname(j.third) + '. They are now ' + RELW[rel(v, j.third)] + ' them.');
+      if (loud) { setStatus(v, S.fac[v].status - 1); lines.push('But it went loud — ' + fname(v) + ' suspect you too.'); }
+    }
+    if (j.client) setStatus(j.client, S.fac[j.client].status + 1);
+  } else {
+    if (outcome !== 'abort') { setStatus(v, S.fac[v].status - 1); lines.push(cap(fname(v)) + ' know it was you.'); }
+    if (j.client) { setStatus(j.client, S.fac[j.client].status - 1); lines.push(cap(fname(j.client)) + ' are disappointed in you.'); }
+  }
+  return lines;
+}
+
+// ---- entanglements: the city pushes back after every job
+function entanglement() {
+  const r = d6() + Math.floor(S.heat / 3) + S.wanted;
+  const enemies = players().filter(f => S.fac[f].status <= -1).sort((a, b) => S.fac[a].status - S.fac[b].status);
+  if (r <= 3) return { t: 'A quiet stretch. Nobody comes knocking.' };
+  if (r === 4) { const m = pick(S.crew); addStress(m, 2); return { t: 'Bad dreams and worse company: ' + m.name + ' +2 stress.' }; }
+  if (r === 5) return { t: 'A Watch sergeant comes round with his hand out.', choice: [{ k: 'pay', t: 'Pay him (2 coin)' }, { k: 'refuse', t: 'Refuse (+2 heat)' }], resolve: k => { if (k === 'pay' && S.coin >= 2) { S.coin -= 2; return 'You pay. He tips his cap.'; } addHeat(2); return 'He leaves, writing in his little book. +2 heat.'; } };
+  if (r === 6 && enemies.length) { const f = enemies[0], m = pick(S.crew); addHarm(m, 2); checkDeaths(); return { t: cap(fname(f)) + ' jump ' + m.name + ' in an alley: ' + HARM[m.harm] + '.' }; }
+  if (r >= 7) { const lost = Math.min(S.coin, 3); S.coin -= lost; addHeat(1); return { t: 'The Watch raid one of your haunts: −' + lost + ' coin, +1 heat.' }; }
+  addHeat(1); return { t: 'Loose talk in the taverns: +1 heat.' };
+}
+
+// ---- downtime
+function dtOK(m, k) {
+  if (m.harm >= 3 && !['recover', 'vice'].includes(k)) return false;
+  if (k === 'recover' && (m.harm === 0 || (!has('infirmary') && S.coin < 1))) return false;
+  if (k === 'vice' && m.stress === 0) return false;
   return true;
 }
-function startAct(m, key, d, sid) {
-  const A = key === 'scout' ? { n: 'Scout', days: 1 } : ACTS[key];
-  if (key !== 'scout') S.coin -= actCost(key, d);
-  const travel = hops(m.loc, d) * TRAVEL_DAYS;
-  const act = { id: nid(), key, mid: m.id, sid, from: m.loc, to: d, start: S.time, travelEnd: S.time + travel, end: S.time + travel + A.days };
-  S.acts.push(act); m.busy = act.id;
-  return act;
-}
-function finishAct(act) {
-  S.acts = S.acts.filter(a => a !== act);
-  const m = member(act.mid); if (!m) return;
-  m.busy = null; m.loc = act.to || m.loc;
-  const here = m.loc;
-  const A = ACTS[act.key];
-  const R = A && A.a ? roll(bestAction(m, A.a).d) : null;
-  const res = R ? ' (' + showDice(R) + ')' : '';
-  switch (act.key) {
-    case 'scout': {
-      const s = score(act.sid);
-      const ba = bestAction(m, ['survey', 'hunt', 'study']); const r = roll(ba.d);
-      if (!s) { log(m.name + ' scouted, but the chance was gone.'); break; }
-      const gain = r.best === 6 ? 2 : 1;
-      s.intel = Math.min(3, s.intel + gain);
-      if (r.best <= 3) addHeat(1);
-      log(m.name + ' scouts ' + s.name + ' (' + showDice(r) + '): +' + gain + ' intel' + (r.best <= 3 ? ', but was noticed (+1 heat)' : '') + '. Weak to ' + PLANS[s.weak].n + '.');
-      break;
+function runDowntime() {
+  const lines = [];
+  for (const m of S.crew.slice()) {
+    const plan = S.dt[m.id]; if (!plan || !dtOK(m, plan.k)) continue;
+    const A = DT[plan.k];
+    const R = A.a ? roll(bestAction(m, A.a).d) : null;
+    const res = R ? ' (' + showDice(R) + ')' : '';
+    switch (plan.k) {
+      case 'vice': {
+        const r = roll(Math.min(attr(m, 'insight'), attr(m, 'prowess'), attr(m, 'resolve')));
+        let clear = r.best + (has('tavern') ? 1 : 0) - (m.traumas.includes('Obsessed') ? 1 : 0);
+        const over = clear > m.stress; m.stress = Math.max(0, m.stress - clear);
+        if (over) { addHeat(1); lines.push(m.name + ' overindulges in ' + m.vice + ' (' + showDice(r) + ') and makes a scene: stress cleared, +1 heat.'); }
+        else lines.push(m.name + ' indulges in ' + m.vice + ' (' + showDice(r) + '): −' + clear + ' stress.');
+        break;
+      }
+      case 'recover': if (!has('infirmary')) S.coin -= 1; m.harm = Math.max(0, m.harm - 1); m.out = false; lines.push(m.name + ' recovers: ' + (HARM[m.harm] || 'healthy') + '.'); break;
+      case 'train': m.xp += 2; lines.push(m.name + ' trains: +2 xp.'); break;
+      case 'acquire': { const g = R.best === 6 ? 2 : 1; S.gear += g; if (R.best <= 3) addHeat(1); lines.push(m.name + ' acquires gear' + res + ': +' + g + ' gear' + (R.best <= 3 ? ', +1 heat' : '') + '.'); break; }
+      case 'info': { const g = R.best === 6 ? 2 : 1; S.intel = Math.min(3, S.intel + g); lines.push(m.name + ' gathers information' + res + ': +' + g + ' intel.'); break; }
+      case 'lielow': addHeat(-3); lines.push(m.name + ' keeps the crew\'s heads down: −3 heat.'); break;
+      case 'hustle': { const c = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1; S.coin += c; lines.push(m.name + ' works the streets' + res + ': +' + c + ' coin.'); break; }
+      case 'court': {
+        const f = plan.f;
+        if (f === 'watch') { const h = R.best === 6 ? 4 : R.best >= 4 ? 3 : 1; addHeat(-h); lines.push(m.name + ' greases palms at the Watch house' + res + ': −' + h + ' heat.'); break; }
+        if (!alive(f)) break;
+        if (R.best >= 4) { setStatus(f, S.fac[f].status + 1); if (R.best < 6) S.coin = Math.max(0, S.coin - 1); lines.push(m.name + ' courts ' + fname(f) + res + ': standing now ' + STATUS[S.fac[f].status] + (R.best < 6 ? ' (cost 1 coin in gifts)' : '') + '.'); }
+        else lines.push(m.name + ' courts ' + fname(f) + res + ', but they aren\'t interested.');
+        break;
+      }
     }
-    case 'move': log(m.name + ' arrives in ' + DIST[here].n + '.'); break;
-    case 'hustle': {
-      const c = (R.best === 6 ? 3 : R.best >= 4 ? 2 : 1) + (here === 'saltquay' ? 1 : 0);
-      S.coin += c; if (R.best >= 4 && R.best < 6) addHeat(1);
-      log(m.name + ' works a side hustle' + res + ': +' + c + ' coin' + (R.best >= 4 && R.best < 6 ? ', +1 heat' : '') + '.');
-      break;
-    }
-    case 'acquire': {
-      const g = R.best === 6 ? 2 : 1; S.gear += g; if (R.best <= 3) addHeat(1);
-      log(m.name + ' acquires gear' + res + ': +' + g + ' gear' + (R.best <= 3 ? ', +1 heat' : '') + '.');
-      break;
-    }
-    case 'vice': {
-      const n = Math.min(attr(m, 'insight'), attr(m, 'prowess'), attr(m, 'resolve'));
-      const r = roll(n); let clear = r.best + (here === 'lanternside' ? 1 : 0); if (m.traumas.includes('Obsessed')) clear -= 1;
-      const over = clear > m.stress;
-      m.stress = Math.max(0, m.stress - clear);
-      if (over) {
-        const t = rint(1, 3);
-        if (t === 1) { addHeat(2); log(m.name + ' overindulges in ' + m.vice + ' (' + showDice(r) + ') and makes a scene: +2 heat.'); }
-        else if (t === 2 && S.coin > 0) { S.coin -= 1; log(m.name + ' overindulges in ' + m.vice + ' (' + showDice(r) + ') and blows 1 coin.'); }
-        else { const a = startAct(m, 'vice', here); a.end = S.time + 1.5; a.lost = true; log(m.name + ' overindulges in ' + m.vice + ' (' + showDice(r) + ') and goes missing for a while.'); }
-      } else log(m.name + ' indulges in ' + m.vice + ' (' + showDice(r) + '): −' + clear + ' stress.');
-      break;
-    }
-    case 'recover': m.harm = Math.max(0, m.harm - 1); if (m.harm < 3) m.out = false; log(m.name + ' recovers: now ' + (HARM[m.harm] || 'healthy') + '.'); break;
-    case 'lielow': { const h = here === 'fenmarch' ? 3 : 2; addHeat(-h); log(m.name + ' keeps the crew\'s heads down: −' + h + ' heat.'); break; }
-    case 'bribe': { const h = R.best === 6 ? 4 : R.best >= 4 ? 3 : 1; addHeat(-h); log(m.name + ' greases palms at the Watch house' + res + ': −' + h + ' heat.'); break; }
-    case 'recruit': {
-      const n = makeMember(); if (R.best === 6) { const a = pick(ALL_ACTIONS); n.actions[a] = Math.min(3, n.actions[a] + 1); }
-      if (R.best <= 3) addRival(1);
-      S.crew.push(n); log(m.name + ' brings in ' + n.name + ', a ' + n.pb + res + '.' + (R.best <= 3 ? ' Word got around (+1 rival).' : ''));
-      break;
-    }
-    case 'strike': {
-      addHeat(1);
-      const D = DIST[here].n;
-      if (owner(here) !== 'rival') { log(m.name + ' finds ' + RIVAL + ' already gone from ' + D + '.'); break; }
-      if (R.best === 6) { S.dist[here].owner = 'you'; S.rival = Math.max(0, S.rival - 2); log(m.name + ' drives ' + RIVAL + ' out of ' + D + res + ' — it\'s yours now.'); }
-      else if (R.best >= 4) { S.dist[here].owner = null; addHarm(m, 1); log(m.name + ' breaks ' + RIVAL + '\'s hold on ' + D + res + ', but takes a beating (' + HARM[m.harm] + ').'); }
-      else { addRival(1); addHarm(m, 2); log(m.name + ' walks into an ambush in ' + D + res + ': rival +1, ' + HARM[m.harm] + '.'); }
-      checkDeaths(); checkWin();
-      break;
-    }
+    if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); m.actions[a]++; lines.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); }
   }
-  if (m.retiring) checkDeaths();
+  S.dt = {};
+  checkDeaths();
+  lines.forEach(l => log(l));
+  return lines;
+}
+function recruit() {
+  if (S.coin < 2 || S.crew.length >= 6) return null;
+  S.coin -= 2; const n = makeMember(); S.crew.push(n); log(n.name + ', a ' + n.pb + ', joins the crew.'); return n;
 }
 
-const EVENTS = [
-  () => { addHeat(1); log('A Watch sweep through the district: +1 heat.'); },
-  () => { S.scores.push(makeScore()); log('A tip comes in: a new score is on offer.'); },
-  () => { const m = pick(S.crew); addStress(m, 1); log(m.name + '\'s ' + m.vice.toLowerCase() + ' is calling: +1 stress.'); },
-  () => { addRival(1); log(cap(RIVAL) + ' expand their turf: rival +1.'); },
-  () => { S.coin += 1; log('An old debt is repaid: +1 coin.'); },
-  () => { S.gear += 1; log('Something useful falls off a cart: +1 gear.'); },
-];
-function dayTick() {
-  const day = Math.floor(S.time);
-  if (day % 3 === 0) addRival(1);
-  if (turf() >= 3 && day % 4 === 0) addRival(1);
-  if (day % 2 === 0) Object.values(S.dist).forEach(x => (x.heat = Math.max(0, x.heat - 1)));
-  if ((day - 1) % 7 === 0) {
-    const income = turf() - 1;
-    if (income > 0) { S.coin += income; log('Your turf pays out: +' + income + ' coin.'); }
-    const cost = Math.ceil(S.crew.length / 2);
-    if (S.coin >= cost) { S.coin -= cost; log('Week\'s end: paid ' + cost + ' coin in upkeep.'); }
-    else { S.coin = 0; S.crew.forEach(m => addStress(m, 2)); log('Week\'s end: couldn\'t cover upkeep. The crew grumbles (+2 stress each).'); }
-  }
-  S.scores = S.scores.filter(s => { if (s.expires < day) { log(s.name + ' — the chance has passed.'); return false; } return true; });
-  if (S.scores.length < 4 && rnd() < 0.45) S.scores.push(makeScore());
-  if (S.scores.length < 2) S.scores.push(makeScore());
-  if (rnd() < 0.25) pick(EVENTS)();
+// ---- the start of each cycle: income, upkeep, heat cools, new offers
+function newCycle() {
+  S.cycle++;
+  const mine = holdings('you');
+  const coin = mine.reduce((a, id) => a + (KINDS[LOCS[id].kind].coin || 0), 0);
+  const gear = mine.filter(id => LOCS[id].kind === 'warehouse').length;
+  const rep = mine.filter(id => LOCS[id].kind === 'shrine').length;
+  const cost = Math.ceil(S.crew.length / 2);
+  S.coin += coin; S.gear += gear; S.rep += rep;
+  const allies = players().filter(f => S.fac[f].status >= 3).length; S.coin += allies;
+  if (S.coin >= cost) { S.coin -= cost; log('Turf pays ' + (coin + allies) + ' coin' + (gear ? ', ' + gear + ' gear' : '') + '; upkeep costs ' + cost + '.'); }
+  else { S.coin = 0; S.crew.forEach(m => addStress(m, 2)); log('You can\'t cover upkeep. The crew grumbles (+2 stress each).'); }
+  Object.keys(S.dheat).forEach(d => (S.dheat[d] = Math.max(0, S.dheat[d] - 1)));
+  addHeat(-1); // the city forgets, slowly
+  S.crew.forEach(m => (m.out = m.harm >= 3));
+  S.offers = genOffers();
+  S.phase = 'jobs';
   checkDeaths();
   save();
 }
-// advance city time by dd days, resolving activities and day boundaries in order
-function advance(dd) {
-  const target = S.time + dd;
-  while (!S.over) {
-    const next = S.acts.reduce((b, a) => (a.end <= target && (!b || a.end < b.end) ? a : b), null);
-    const nextDay = Math.floor(S.time) + 1;
-    if (next && next.end < nextDay) { S.time = Math.max(S.time, next.end); finishAct(next); }
-    else if (nextDay <= target) { S.time = nextDay; dayTick(); }
-    else break;
-  }
-  if (!S.over) S.time = target;
-}
 
 // ================= Heists =================
-// The heist runs itself. The player is only asked at key moments (via ui.choose).
 let H = null;
 const POS = ['controlled', 'risky', 'desperate'];
-function engagementDice(s, plan) {
-  return 1 + Math.min(2, s.intel) + (plan === s.weak ? 1 : 0) - (s.tier >= 2 ? 1 : 0) - (S.dist[s.district].heat >= 3 ? 1 : 0);
-}
-const canJoin = (m, s) => !m.busy && m.harm < 3 && hops(m.loc, s.district) <= 1;
-async function runHeist(sid, plan, ids) {
-  const s = score(sid);
+async function runHeist(job, plan, ids) {
   const crew = ids.map(member);
-  crew.forEach(m => { m.busy = 'score'; m.out = false; m.luckUsed = false; });
+  crew.forEach(m => { m.out = false; m.luckUsed = false; });
   S.inHeist = true;
-  const pool = shuffle(OBSTACLES[plan]).slice(0, Math.min(4, 2 + s.tier));
-  H = { s, plan, crew, alarm: 0, alarmMax: 4, pos: 1, obstacles: pool.map(o => ({ ...o, done: false })), cur: 0,
+  const pool = shuffle(OBSTACLES[plan]).slice(0, Math.min(4, 2 + job.tier));
+  H = { job, plan, crew, alarm: 0, alarmMax: 4, pos: 1, obstacles: pool.map(o => ({ ...o, done: false })), cur: 0,
     flashbacks: 2, bonusCoin: 0, heatExtra: plan === 'assault' ? 2 : 0, aborted: false, lines: [] };
   const say = (t, cls) => { H.lines.push({ t, cls }); ui.heistUpdate(); };
-  say('The crew moves on ' + s.name + ' in ' + DIST[s.district].n + '. Plan: ' + PLANS[plan].n + '.', 'sys');
+  say('The crew moves on ' + LOCS[job.target].n + ' in ' + DIST[job.district].n + '. Plan: ' + PLANS[plan].n + '.', 'sys');
   await ui.wait();
-  const ed = engagementDice(s, plan);
+  const ed = engagementDice(job, plan).n;
   const er = roll(ed);
   H.pos = er.best === 6 ? 0 : er.best >= 4 ? 1 : 2;
+  S.intel = 0;
   say('Engagement roll ' + ed + 'd ' + showDice(er) + ' — you start in a ' + POS[H.pos] + ' position.', er.best === 6 ? 'r6' : er.best >= 4 ? 'r4' : 'r1');
   if (er.best <= 3) { H.obstacles.splice(1, 0, { ...pick(COMPLICATIONS), done: false }); say('Things are already going wrong.', 'r1'); }
   await ui.wait();
@@ -470,7 +548,6 @@ async function runHeist(sid, plan, ids) {
       if (H.alarm >= H.alarmMax) return finishHeist('blown');
       const active = crew.filter(m => !m.out && m.harm < 3);
       if (!active.length) return finishHeist('routed');
-      // the best person for the job steps up
       let best = null;
       for (const m of active) { const b = bestAction(m, ob.a); if (!best || b.d > best.d || (b.d === best.d && m.stress < best.m.stress)) best = { m, ...b }; }
       const m = best.m; let dice = best.d; const notes = [];
@@ -518,8 +595,8 @@ async function consequence(m, say) {
   const table = p === 0 ? ['stress1', 'stress1', 'heat1'] : p === 1 ? ['harm2', 'stress2', 'alarm', 'heat1'] : ['harm3', 'harm2alarm', 'alarm2'];
   const c = pick(table);
   const cool = m.traits.includes('Cool-headed') ? 1 : 0;
-  const harm = async (lvl) => {
-    const c2 = await ui.choose(m.name + ' is about to take level ' + lvl + ' harm (' + HARM[lvl] + ').', [
+  const harm = async lvl => {
+    const c2 = await ui.choose(m.name + ' is about to take level ' + lvl + ' harm (' + HARM[lvl] + (lvl >= 3 && m.harm >= 2 ? ' — this would kill them' : '') + ').', [
       { k: 'resist', t: 'Resist (roll Prowess, costs stress, reduces harm by 1)' }, { k: 'take', t: 'Take it' }]);
     if (c2 === 'resist') {
       const n = attr(m, 'prowess') + (m.traits.includes('Steady') ? 1 : 0);
@@ -540,42 +617,30 @@ async function consequence(m, say) {
 }
 
 function finishHeist(outcome) {
-  const s = H.s; const done = H.obstacles.filter(o => o.done).length;
-  let coin = 0, rep = 0, heat = s.heat + H.heatExtra;
-  if (outcome === 'success') { coin = s.payout + H.bonusCoin; rep = s.rep; }
-  else if (outcome === 'blown') { coin = done * 2 >= H.obstacles.length ? Math.floor(s.payout / 2) : 0; heat += 2; }
-  else if (outcome === 'routed') { heat += 2; }
-  else if (outcome === 'abort') { heat = Math.ceil(heat / 2); }
+  const j = H.job; const done = H.obstacles.filter(o => o.done).length;
+  let coin = 0, rep = 0, heat = j.heat + H.heatExtra;
+  if (outcome === 'success') { coin = j.payout + H.bonusCoin + (j.payout && has('fence') ? 1 : 0); rep = j.rep; }
+  else if (outcome === 'blown') { coin = j.type === 'rob' && done * 2 >= H.obstacles.length ? Math.floor(j.payout / 2) : 0; heat += 2; }
+  else if (outcome === 'routed') heat += 2;
+  else if (outcome === 'abort') heat = Math.ceil(heat / 2);
   H.crew.forEach(m => {
     if (m.traits.includes('Greedy') && outcome === 'success') { coin++; heat++; }
     if (m.traumas.includes('Vicious') || m.traumas.includes('Reckless')) heat++;
+    m.out = m.harm >= 3; m.scores++; m.xp++;
   });
-  
-  S.coin += coin; S.rep += rep; addHeat(heat);
+  S.coin += coin; S.rep += rep; S.dheat[j.district] = Math.min(4, S.dheat[j.district] + 2);
   if (outcome === 'success') S.scoresDone++;
-  const dd = S.dist[s.district]; dd.heat = Math.min(4, dd.heat + 2);
-  let claim = '';
-  if (outcome === 'success') {
-    if (dd.owner === 'rival') { dd.owner = null; S.rival = Math.max(0, S.rival - 2); claim = 'You break ' + RIVAL + '\'s hold on ' + DIST[s.district].n + '.'; }
-    else if (dd.owner === null) { dd.owner = 'you'; claim = DIST[s.district].n + ' is your turf now.'; }
-  }
-  if (claim) log(claim);
-  // advancement
+  const effects = applyJob(j, outcome, H.alarm >= 2);
   const ups = [];
-  H.crew.forEach(m => {
-    m.busy = null; m.out = m.harm >= 3; m.scores++; m.xp++; m.loc = s.district;
-    if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); m.actions[a]++; ups.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a]); }
-  });
-  S.scores = S.scores.filter(x => x !== s);
-  const words = { success: 'The score comes off.', blown: 'The alarm is up — the crew scatters with what they can carry.', routed: 'The crew is broken and drags itself home.', abort: 'You call it off and slip away.' };
-  const summary = { outcome, text: words[outcome] + (claim ? ' ' + claim : ''), coin, rep, heat, ups, dead: H.crew.filter(m => m.harm >= 4).map(m => m.name) };
-  log(s.name + ': ' + words[outcome] + ' +' + coin + ' coin, +' + rep + ' rep, +' + heat + ' heat.');
+  H.crew.forEach(m => { if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); m.actions[a]++; ups.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); } });
+  S.offers = S.offers.filter(o => o.id !== j.id);
+  const words = { success: 'The job comes off.', blown: 'The alarm is up — the crew scatters with what they can carry.', routed: 'The crew is broken and drags itself home.', abort: 'You call it off and slip away.' };
+  log(j.name + ': ' + words[outcome] + ' +' + coin + ' coin, +' + rep + ' rep, +' + heat + ' heat. ' + effects.join(' '));
   S.inHeist = false;
-  checkDeaths();
-  checkWin();
-  save();
-  H.summary = summary;
-  return summary;
+  addHeat(heat);
+  checkDeaths(); checkWin();
+  H.summary = { outcome, text: words[outcome], coin, rep, heat, effects, ups, dead: H.crew.filter(m => m.harm >= 4).map(m => m.name) };
+  return H.summary;
 }
 
 // ================= UI =================
@@ -584,196 +649,221 @@ if (typeof document !== 'undefined') initUI();
 
 function initUI() {
   const $ = sel => document.querySelector(sel);
-  let paused = true, speed = 1, selected = null, focus = LAIR, fast = false;
+  let focus = 'rooksend', tab = 'place', fast = false;
   const modal = $('#modal'), box = $('#modalBox');
   const openModal = html => { box.innerHTML = html; modal.classList.remove('hidden'); };
   const closeModal = () => modal.classList.add('hidden');
-  const modalOpen = () => !modal.classList.contains('hidden');
-  const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const pips = (n, max) => '<span class="pips">' + Array.from({ length: max }, (_, i) => (i < n ? '<span class="f">■</span>' : '<span class="e">□</span>')).join('') + '</span>';
-  const clock = (n, max, c = '') => '<span class="clock ' + c + '">' + Array.from({ length: max }, (_, i) => '<i class="' + (i < n ? 'f' : '') + '"></i>').join('') + '</span>';
+  const clock = (n, max, color) => '<span class="clock">' + Array.from({ length: max }, (_, i) => '<i' + (i < n ? ' class="f"' + (color ? ' style="background:' + color + ';border-color:' + color + '"' : '') : '') + '></i>').join('') + '</span>';
   const dots = n => '●'.repeat(n);
   const first = m => esc(m.name.split(' ')[0]);
-  // only touch the DOM when the markup actually changed, so elements under the cursor survive
-  const setHTML = (sel, html) => { const el = $(sel); if (el._html !== html) { el._html = html; el.innerHTML = html; } };
+  const swatch = f => '<i class="sw" style="background:' + fcolor(f) + '"></i>';
+  const fmt = f => swatch(f) + esc(f === 'you' ? 'You' : FACTIONS[f].short);
+  const statusTag = f => '<span class="st' + S.fac[f].status + '">' + STATUS[S.fac[f].status] + ' (' + (S.fac[f].status > 0 ? '+' : '') + S.fac[f].status + ')</span>';
   logHook = () => renderLog();
 
-  function setPaused(p) { paused = p; $('#btnPause').textContent = p ? '▶ Play' : '❚❚ Pause'; }
-
+  // ---------- panels
   function renderStats() {
-    setHTML('#stats', [
-      ['Day', Math.floor(S.time)], ['Coin', S.coin], ['Gear', S.gear], ['Turf', turf() + ' / ' + TURF_WIN], ['Rep', S.rep], ['Tier', tier()], ['Crew', S.crew.length],
-    ].map(([k, v]) => '<span class="st">' + k + ' <b>' + v + '</b></span>').join(''));
+    $('#stats').innerHTML = [['Cycle', S.cycle], ['Coin', S.coin], ['Gear', S.gear], ['Intel', S.intel], ['Rep', S.rep], ['Turf', turf() + ' / ' + TURF_WIN], ['Crew', S.crew.length]]
+      .map(([k, v]) => '<span class="st">' + k + ' <b>' + v + '</b></span>').join('') +
+      '<span class="st">Heat ' + clock(S.heat, HEAT_MAX) + '</span><span class="st">Wanted ' + clock(S.wanted, WANTED_MAX) + '</span>';
   }
-  function actLabel(a) { return a.key === 'scout' ? 'Scouting ' + ((score(a.sid) || {}).name || '') : a.lost ? 'Missing' : ACTS[a.key].n; }
   function memberHTML(m) {
-    const act = S.acts.find(a => a.id === m.busy);
-    let status = 'Idle in ' + DIST[m.loc].n;
-    if (m.busy === 'score') status = 'On a score';
-    else if (act) {
-      const p = Math.min(100, (100 * (S.time - act.start)) / Math.max(0.01, act.end - act.start));
-      status = (S.time < act.travelEnd ? 'Heading to ' + DIST[act.to].n + ' — ' : DIST[act.to].n + ': ') + actLabel(act) + '<div class="bar"><div style="width:' + p + '%"></div></div>';
-    } else if (m.harm >= 3) status = 'Laid up in ' + DIST[m.loc].n + ' — needs a physicker';
     const top = ALL_ACTIONS.filter(a => m.actions[a] > 0).sort((a, b) => m.actions[b] - m.actions[a]).map(a => cap(a) + ' ' + dots(m.actions[a])).join(' · ');
     const bond = m.bond && member(m.bond) ? ' · <span class="trait">old partners with ' + first(member(m.bond)) + '</span>' : '';
-    return '<div class="card member ' + (selected === m.id ? 'sel ' : '') + (m.busy ? 'busy' : '') + '" data-member="' + m.id + '">' +
+    let dt = '';
+    if (S.phase === 'downtime') {
+      const plan = S.dt[m.id] || {};
+      dt = '<div class="dt"><select data-dt="' + m.id + '"><option value="">— no action —</option>' +
+        Object.entries(DT).map(([k, A]) => '<option value="' + k + '" ' + (plan.k === k ? 'selected' : '') + ' ' + (dtOK(m, k) ? '' : 'disabled') + '>' + A.n + '</option>').join('') + '</select>' +
+        (plan.k === 'court' ? ' <select data-dtf="' + m.id + '">' + ['watch'].concat(players()).map(f => '<option value="' + f + '" ' + (plan.f === f ? 'selected' : '') + '>' + esc(FACTIONS[f].short) + '</option>').join('') + '</select>' : '') +
+        (plan.k ? '<div class="small">' + DT[plan.k].d + (DT[plan.k].a ? ' · ' + DT[plan.k].a.map(cap).join('/') : '') + '</div>' : '') + '</div>';
+    }
+    return '<div class="card member">' +
       '<div class="mhead"><b>' + esc(m.name) + '</b><span class="pb">' + m.pb + '</span></div>' +
-      '<div class="small">' + status + '</div>' +
       '<div class="small">' + top + '</div>' +
       '<div class="row"><span>Stress ' + pips(m.stress, STRESS_MAX) + '</span><span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span></div>' +
       '<div class="small">Vice: ' + m.vice + ' · XP ' + m.xp + '/4' +
       m.traits.map(t => ' · <span class="trait" title="' + TRAITS[t] + '">' + t + '</span>').join('') + bond +
-      m.traumas.map(t => ' · <span class="trauma" title="' + TRAUMAS[t] + '">' + t + '</span>').join('') + '</div></div>';
+      m.traumas.map(t => ' · <span class="trauma" title="' + TRAUMAS[t] + '">' + t + '</span>').join('') + '</div>' + dt + '</div>';
   }
   function renderCrew() {
-    setHTML('#crew', S.crew.map(memberHTML).join('') + (S.fallen.length ? '<div class="small">Gone: ' + S.fallen.map(f => esc(f.name) + ' (' + f.why.replace('is ', '').replace('has had enough and leaves the life', 'retired') + ')').join(', ') + '</div>' : ''));
+    $('#crew').innerHTML = S.crew.map(memberHTML).join('') +
+      (S.fallen.length ? '<div class="small">Gone: ' + S.fallen.map(f => esc(f.name) + ' (' + f.why.replace('is ', '').replace('has had enough and leaves the life', 'retired') + ')').join(', ') + '</div>' : '');
   }
 
-  // ---- the map
-  function tokenPos(m) {
-    const act = S.acts.find(a => a.id === m.busy);
-    if (act && S.time < act.travelEnd && act.from !== act.to) {
-      const t = (S.time - act.start) / (act.travelEnd - act.start), A = DIST[act.from], B = DIST[act.to];
-      return { x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t, moving: true };
-    }
-    const d = DIST[act ? act.to : m.loc];
-    return { x: d.x, y: d.y };
-  }
+  // ---------- the map
+  // the city is tall and the screen is wide: stretch the layout to fit
+  const P = {};
+  Object.entries(DIST).forEach(([k, D]) => (P[k] = { x: Math.round(60 + (D.x - 130) * 1.6), y: Math.round(60 + (D.y - 170) * 0.8) }));
   function renderMap() {
-    const keys = Object.keys(DIST);
-    const hull = ['spires', 'gildmoor', 'hollowmere', 'gutterlights', 'cinderhill', 'gallowgate', 'fenmarch', 'lanternside', 'saltquay'].map(k => DIST[k].x + ',' + DIST[k].y).join(' ');
+    const hull = ['spires', 'gildmoor', 'hollowmere', 'gutterlights', 'cinderhill', 'gallowgate', 'fenmarch', 'lanternside', 'saltquay'].map(k => P[k].x + ',' + P[k].y).join(' ');
     let svg = '<polygon class="land" points="' + hull + '"/>';
-    svg += ROADS.map(([a, b]) => '<line class="road" x1="' + DIST[a].x + '" y1="' + DIST[a].y + '" x2="' + DIST[b].x + '" y2="' + DIST[b].y + '"/>').join('');
-    const sel = selected && member(selected);
-    for (const k of keys) {
-      const D = DIST[k], st = S.dist[k];
-      const scores = S.scores.filter(s => s.district === k);
-      const reach = sel && !sel.busy ? hops(sel.loc, k) : null;
-      svg += '<g class="dist ' + (st.owner || 'none') + (focus === k ? ' focus' : '') + '" data-dist="' + k + '">' +
-        '<circle r="70" cx="' + D.x + '" cy="' + D.y + '"/>' +
-        '<text class="dname" x="' + D.x + '" y="' + (D.y - 18) + '">' + esc(D.n) + (k === LAIR ? ' ⌂' : '') + '</text>' +
-        '<text class="dsub" x="' + D.x + '" y="' + (D.y + 2) + '">' + (st.owner === 'you' ? 'your turf' : st.owner === 'rival' ? 'Grey Lanterns' : 'unclaimed') + '</text>' +
-        '<text class="dheat" x="' + D.x + '" y="' + (D.y + 22) + '">' + (st.heat ? '🔥'.repeat(st.heat) : '') + '</text>' +
-        (scores.length ? '<g class="badge"><circle r="17" cx="' + (D.x + 56) + '" cy="' + (D.y - 52) + '"/><text x="' + (D.x + 56) + '" y="' + (D.y - 46) + '">◆' + (scores.length > 1 ? scores.length : '') + '</text></g>' : '') +
-        (reach !== null && reach > 0 ? '<text class="dreach" x="' + D.x + '" y="' + (D.y + 48) + '">' + (reach * TRAVEL_DAYS).toFixed(1) + 'd away</text>' : '') +
-        '</g>';
+    svg += ROADS.map(([a, b]) => '<line class="road" x1="' + P[a].x + '" y1="' + P[a].y + '" x2="' + P[b].x + '" y2="' + P[b].y + '"/>').join('');
+    const threatened = {};
+    players().forEach(f => { const g = S.fac[f].goal; if (g) (threatened[g.target] = threatened[g.target] || []).push(f); });
+    const offerAt = new Set(S.offers.map(o => o.target));
+    // faction move arrows: from the attacker's nearest holding to the target district
+    players().forEach(f => {
+      const g = S.fac[f].goal; if (!g) return;
+      const td = LOCS[g.target].d; const from = holdings(f).map(id => LOCS[id].d).sort((a, b) => (a === td ? -1 : near(td).includes(a) ? 0 : 1) - (b === td ? -1 : near(td).includes(b) ? 0 : 1))[0];
+      if (!from || from === td) return;
+      const A = DIST[from], B = DIST[td], k = 0.62;
+      svg += '<line class="move" style="stroke:' + fcolor(f) + '" x1="' + A.x + '" y1="' + A.y + '" x2="' + (A.x + (B.x - A.x) * k) + '" y2="' + (A.y + (B.y - A.y) * k) + '" marker-end="url(#arrow-' + f + ')"/>';
+    });
+    for (const [k, D0] of Object.entries(DIST)) {
+      const D = { ...D0, ...P[k] };
+      const ids = D.locs.map((_, i) => k + '.' + i);
+      svg += '<g class="dist' + (focus === k ? ' focus' : '') + '" data-dist="' + k + '">' +
+        '<circle class="dbg" r="74" cx="' + D.x + '" cy="' + D.y + '"/>' +
+        '<text class="dname" x="' + D.x + '" y="' + (D.y - 26) + '">' + esc(D.n) + '</text>' +
+        (S.dheat[k] ? '<text class="dheat" x="' + D.x + '" y="' + (D.y + 56) + '">' + '🔥'.repeat(S.dheat[k]) + '</text>' : '');
+      ids.forEach((id, i) => {
+        const x = D.x + (i - 1) * 42, y = D.y + 14, o = owner(id);
+        const th = threatened[id];
+        svg += '<g class="loc' + (S.flash.includes(id) ? ' flash' : '') + (o === 'you' ? ' mine' : '') + '" data-loc="' + id + '"><title>' + esc(LOCS[id].n + ' — ' + KINDS[LOCS[id].kind].n + ' — ' + fname(o)) + '</title>' +
+          (th ? '<circle class="threat" r="22" cx="' + x + '" cy="' + y + '" style="stroke:' + fcolor(th[0]) + '"/>' : '') +
+          '<circle class="ldot" r="16" cx="' + x + '" cy="' + y + '" style="fill:' + fcolor(o) + '"/>' +
+          (LOCS[id].kind === 'lair' ? '<text class="lico" x="' + x + '" y="' + (y + 6) + '">⌂</text>' : LOCS[id].kind === 'watchhouse' ? '<text class="lico" x="' + x + '" y="' + (y + 6) + '">✠</text>' : '') +
+          (offerAt.has(id) ? '<text class="offer" x="' + (x + 13) + '" y="' + (y - 12) + '">◆</text>' : '') + '</g>';
+      });
+      svg += '</g>';
     }
-    // crew tokens, fanned out around their district
-    const byPlace = {};
-    S.crew.forEach(m => { const p = tokenPos(m); const key = p.moving ? 'm' + m.id : Math.round(p.x) + ',' + Math.round(p.y); (byPlace[key] = byPlace[key] || []).push({ m, p }); });
-    Object.values(byPlace).forEach(group => group.forEach(({ m, p }, i) => {
-      // a row of tokens along the bottom edge of the district, or a lone token on the road when travelling
-      const x = p.x + (p.moving ? 0 : (i - (group.length - 1) / 2) * 44), y = p.y + (p.moving ? 0 : 70);
-      svg += '<g class="tok ' + (selected === m.id ? 'sel ' : '') + (m.busy ? 'busy ' : '') + (m.harm >= 3 ? 'hurt' : '') + '" data-member="' + m.id + '"><circle r="20" cx="' + x + '" cy="' + y + '"/><text x="' + x + '" y="' + (y + 6) + '">' + m.name[0] + m.name.split(' ')[1][0] + '</text></g>';
-    }));
-    setHTML('#map', '<svg viewBox="0 60 1000 1150" preserveAspectRatio="xMidYMid meet">' + svg + '</svg>');
-  }
-  function renderRunning() {
-    setHTML('#running', S.acts.length ? S.acts.map(a => {
-      const mm = member(a.mid); const p = Math.min(100, (100 * (S.time - a.start)) / Math.max(0.01, a.end - a.start));
-      return '<div class="card tight"><div class="row"><span>' + (mm ? esc(mm.name) : '?') + ' — ' + esc(actLabel(a)) + ' · ' + DIST[a.to].n + '</span><span class="small">' + Math.max(0, a.end - S.time).toFixed(1) + 'd</span></div><div class="bar"><div style="width:' + p + '%"></div></div></div>';
-    }).join('') : '<div class="small">Nothing under way.</div>');
+    const defs = '<defs>' + Object.keys(FACTIONS).map(f => '<marker id="arrow-' + f + '" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="' + fcolor(f) + '"/></marker>').join('') + '</defs>';
+    $('#map').innerHTML = '<svg viewBox="-40 -40 1320 950" preserveAspectRatio="xMidYMid meet">' + defs + svg + '</svg>';
   }
 
-  // ---- the selected district
-  function scoreHTML(s, m) {
-    const left = s.expires - Math.floor(S.time);
-    const scouting = S.acts.some(a => a.sid === s.id);
-    return '<div class="card score"><div class="row"><b>' + esc(s.name) + '</b><span class="small">tier ' + s.tier + '</span></div>' +
-      '<div class="small">' + s.payout + ' coin · +' + s.rep + ' rep · ' + s.heat + ' heat · ' + (left <= 0 ? 'last day' : left + 'd left') + '</div>' +
-      '<div style="margin-top:4px">' + (rivalTurf(s) ? '<span class="tag rival">their turf</span>' : '') + '<span class="tag">intel ' + s.intel + '</span>' + (s.intel ? '<span class="tag">weak to ' + PLANS[s.weak].n + '</span>' : '') + '</div>' +
-      '<div class="btns"><button data-plan="' + s.id + '">Plan the score</button><button data-scout="' + s.id + '" ' + (m && !m.busy && m.harm < 3 && s.intel < 3 && !scouting ? '' : 'disabled') + '>' + (m ? 'Scout with ' + first(m) : 'Scout (select crew)') + '</button></div></div>';
+  // ---------- right column: place / factions
+  function renderSide() {
+    $('#tabs').innerHTML = ['place', 'factions'].map(t => '<button data-tab="' + t + '" class="' + (tab === t ? 'on' : '') + '">' + (t === 'place' ? DIST[focus].n : 'Factions') + '</button>').join('');
+    $('#side').innerHTML = tab === 'place' ? placeHTML() : factionsHTML();
   }
-  function renderDistrict() {
-    const k = focus, D = DIST[k], st = S.dist[k], m = selected && member(selected);
-    const here = S.crew.filter(c => !c.busy && c.loc === k);
-    const travel = m && !m.busy ? hops(m.loc, k) * TRAVEL_DAYS : 0;
-    const acts = Object.keys(ACTS).filter(key => (m ? placeOK(key, k, m) : placeOK(key, k, { loc: null })) && !(key === 'move' && !m));
-    let html = '<div class="card"><div class="row"><b class="big">' + esc(D.n) + (k === LAIR ? ' ⌂' : '') + '</b><span class="own-' + (st.owner || 'none') + '">' + (st.owner === 'you' ? 'your turf' : st.owner === 'rival' ? RIVAL : 'unclaimed') + '</span></div>' +
-      '<div class="small">' + D.perk + '</div>' +
-      '<div class="row"><span class="small">Local heat ' + (st.heat >= 3 ? '(−1d engagement)' : '') + '</span>' + clock(st.heat, 4) + '</div>' +
-      '<div class="small">Here: ' + (here.length ? here.map(first).join(', ') : 'nobody') + '</div></div>';
-    html += '<h2>' + (m ? 'Send ' + first(m) + (travel ? ' <span class="hint">+' + travel.toFixed(1) + 'd travel</span>' : '') : 'Things to do here <span class="hint">select a scoundrel</span>') + '</h2>';
-    html += acts.map(key => {
-      const A = ACTS[key], c = actCost(key, k);
-      return '<div class="card act tight"><div><b>' + A.n + '</b>' + (c ? ' <span class="small">(' + c + ' coin)</span>' : '') + '<div class="small">' + A.d + (A.a ? ' · ' + A.a.map(cap).join('/') : '') + (A.days ? ' · ' + A.days + 'd' : '') + '</div></div>' +
-        '<button data-act="' + key + '" ' + (canStart(m, key, k) ? '' : 'disabled') + '>' + (m ? 'Send ' + first(m) : 'Select crew') + '</button></div>';
+  function placeHTML() {
+    const D = DIST[focus];
+    let html = '<div class="small">Local heat ' + clock(S.dheat[focus], 4) + (S.dheat[focus] >= 3 ? ' <span class="trauma">−1d engagement here</span>' : '') + ' · next to ' + near(focus).map(d => DIST[d].n).join(', ') + '</div>';
+    D.locs.forEach((_, i) => {
+      const id = focus + '.' + i, L = LOCS[id], o = owner(id), K = KINDS[L.kind];
+      const threats = players().filter(f => S.fac[f].goal && S.fac[f].goal.target === id).map(f => '<div class="small">⚔ ' + fmt(f) + ' are moving on it ' + clock(S.fac[f].goal.clock, S.fac[f].goal.max, fcolor(f)) + '</div>').join('');
+      const offers = S.offers.filter(j => j.target === id);
+      let acts = '';
+      if (S.phase === 'jobs' && o !== 'you' && o !== 'watch' && !S.over) {
+        const thirds = players().filter(f => f !== o);
+        acts = '<div class="btns">' + ['rob', 'sabotage', 'seize'].map(t => '<button data-job="' + t + '" data-target="' + id + '" title="' + esc(JOBS[t].d) + '">' + JOBS[t].n + '</button>').join('') +
+          (thirds.length ? '<span class="frame"><button data-job="frame" data-target="' + id + '" title="' + esc(JOBS.frame.d) + '">Frame</button><select data-third="' + id + '">' + thirds.map(f => '<option value="' + f + '">' + esc(FACTIONS[f].short) + '</option>').join('') + '</select></span>' : '') + '</div>';
+      }
+      html += '<div class="card loccard' + (S.flash.includes(id) ? ' flashcard' : '') + '" style="border-left:4px solid ' + fcolor(o) + '">' +
+        '<div class="row"><b>' + esc(L.n) + '</b><span class="small">' + fmt(o) + '</span></div>' +
+        '<div class="small">' + K.n + ' — ' + K.d + '</div>' + threats +
+        offers.map(j => '<div class="small offerline">◆ ' + fmt(j.client) + ' will pay you to ' + JOBS[j.type].n.toLowerCase() + ' it' + (j.third ? ' (and blame ' + FACTIONS[j.third].short + ')' : '') + ' <button data-offer="' + j.id + '">Take the job</button></div>').join('') +
+        acts + '</div>';
+    });
+    return html;
+  }
+  function factionsHTML() {
+    return Object.keys(FACTIONS).map(f => {
+      const F = FACTIONS[f];
+      if (f === 'watch') return '<div class="card fac" style="border-left:4px solid ' + F.color + '"><div class="row"><b>' + swatch(f) + esc(cap(F.n)) + '</b><span class="small">tier ' + F.tier + '</span></div><div class="small">' + F.d + ' Court them in downtime to lower heat.</div></div>';
+      if (!alive(f)) return '<div class="card fac dead"><b>' + swatch(f) + esc(cap(F.n)) + '</b> <span class="small">— destroyed</span></div>';
+      const g = S.fac[f].goal;
+      const rels = players().filter(o => o !== f && rel(f, o) !== 0).sort((a, b) => rel(f, a) - rel(f, b))
+        .map(o => '<span class="rel r' + rel(f, o) + '">' + RELW[rel(f, o)] + ' ' + fmt(o) + '</span>').join(' ');
+      return '<div class="card fac" style="border-left:4px solid ' + F.color + '"><div class="row"><b>' + swatch(f) + esc(cap(F.n)) + '</b><span class="small">tier ' + F.tier + ' · ' + holdings(f).length + ' holdings</span></div>' +
+        '<div class="small">' + F.d + '</div>' +
+        '<div class="row"><span>Towards you</span>' + statusTag(f) + '</div>' +
+        (g ? '<div class="small">Goal: take ' + esc(LOCS[g.target].n) + ' from ' + fmt(g.victim) + ' ' + clock(g.clock, g.max, F.color) + (S.fac[f].stalled ? ' <i>(sabotaged)</i>' : '') + '</div>' : '<div class="small">No current goal.</div>') +
+        (rels ? '<div class="small rels">' + rels + '</div>' : '') + '</div>';
     }).join('');
-    const scores = S.scores.filter(s => s.district === k);
-    if (scores.length) html += '<h2>Scores here</h2>' + scores.map(s => scoreHTML(s, m)).join('');
-    setHTML('#district', html);
   }
-  function renderThreats() {
-    setHTML('#threats', '<div class="card">' +
-      '<div class="row"><span>Heat</span>' + clock(S.heat, HEAT_MAX) + '</div>' +
-      '<div class="row"><span>Wanted level</span>' + clock(S.wanted, WANTED_MAX) + '</div>' +
-      '<div class="row"><span>' + cap(RIVAL) + ' move on you</span>' + clock(S.rival, S.rivalMax) + '</div>' +
-      '<div class="row"><span>Turf</span><span class="small">' + turf() + ' / ' + TURF_WIN + ' districts to rule the city</span></div></div>');
-  }
-  function renderScoreList() {
-    setHTML('#scorelist', S.scores.map(s => '<div class="card tight" data-dist="' + s.district + '"><div class="row"><span>◆ ' + esc(s.name) + '</span><span class="small">' + DIST[s.district].n + '</span></div><div class="small">tier ' + s.tier + ' · ' + s.payout + ' coin · ' + Math.max(0, s.expires - Math.floor(S.time)) + 'd left' + (s.intel ? ' · intel ' + s.intel : '') + (rivalTurf(s) ? ' · <span class="trauma">their turf</span>' : '') + '</div></div>').join('') || '<div class="small">No scores on offer. Wait for tips.</div>');
-  }
-  function renderLog() { setHTML('#log', S.log.slice(0, 30).map(l => '<div>' + esc(l) + '</div>').join('')); }
-  function render() { renderStats(); renderCrew(); renderMap(); renderRunning(); renderDistrict(); renderThreats(); renderScoreList(); }
 
-  // ---- input (pointerdown, so re-renders between press and release can't eat clicks)
-  document.body.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || modalOpen()) return;
-    const t = e.target.closest('[data-member],[data-act],[data-plan],[data-scout],[data-dist],[data-speed]');
-    if (!t || (S.over && !t.dataset.speed)) return;
-    if (t.dataset.member) { const id = +t.dataset.member; selected = selected === id ? null : id; }
-    else if (t.dataset.act) {
-      const m = member(selected), key = t.dataset.act;
-      if (canStart(m, key, focus)) { startAct(m, key, focus); log(m.name + (key === 'move' ? ' heads for ' : ' — ' + ACTS[key].n + ' in ') + DIST[focus].n + '.'); selected = null; }
+  // ---------- phase bar
+  function renderPhase() {
+    let html = '';
+    if (S.over) html = '<b>The run is over.</b> <button id="showEnd">See how it ended</button>';
+    else if (S.phase === 'jobs') {
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': choose a job</b><button id="skipJob">Skip the job this cycle</button></div>' +
+        (S.cycle === 1 ? '<div class="small">Take an offer, or click any place on the map to plan your own job there. Each job shifts how the factions feel about you, and about each other.</div>' : '') +
+        '<div class="offers">' + S.offers.map(j => '<div class="card offer" data-goto="' + j.target + '">' +
+          '<div class="row"><b>' + esc(j.name) + '</b><span class="small">tier ' + j.tier + '</span></div>' +
+          '<div class="small">For ' + fmt(j.client) + ' · against ' + fmt(j.victim) + ' · ' + DIST[j.district].n + '</div>' +
+          '<div class="small">' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat</div>' +
+          '<button data-offer="' + j.id + '">Take the job</button></div>').join('') + '</div>';
+    } else if (S.phase === 'downtime') {
+      const set = Object.keys(S.dt).length;
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && S.crew.length < 6 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + S.crew.length + ' set) → the city moves</button></span></div>' +
+        '<div class="small">Give each scoundrel one thing to do, using the menus on their cards. Courting a faction is how you buy friends; gathering info makes the next job easier.</div>';
     }
-    else if (t.dataset.scout) { const m = member(selected), s = score(+t.dataset.scout); if (m && !m.busy && s) { startAct(m, 'scout', s.district, s.id); log(m.name + ' goes to scout ' + s.name + '.'); selected = null; } }
-    else if (t.dataset.plan) { openPlan(+t.dataset.plan); }
-    else if (t.dataset.dist) { focus = t.dataset.dist; }
-    else if (t.dataset.speed) { speed = +t.dataset.speed; document.querySelectorAll('.spd').forEach(b => b.classList.toggle('on', b === t)); }
+    $('#phase').innerHTML = html;
+  }
+  function renderLog() { $('#log').innerHTML = S.log.slice(0, 40).map(l => '<div>' + esc(l) + '</div>').join(''); }
+  function render() { renderStats(); renderCrew(); renderMap(); renderSide(); renderPhase(); }
+
+  // ---------- input
+  document.body.addEventListener('click', e => {
+    const t = e.target.closest('[data-loc],[data-dist],[data-tab],[data-job],[data-offer],[data-goto],#skipJob,#endDT,#recruit,#showEnd');
+    if (!t || !modal.classList.contains('hidden')) return;
+    if (t.dataset.offer) { const j = S.offers.find(o => o.id === +t.dataset.offer); if (j) openPlan(j); return; }
+    if (t.dataset.job) {
+      const id = t.dataset.target, type = t.dataset.job;
+      const third = type === 'frame' ? $('[data-third="' + id + '"]').value : null;
+      openPlan(makeJob(type, id, null, third)); return;
+    }
+    if (t.dataset.loc) { focus = LOCS[t.dataset.loc].d; tab = 'place'; }
+    else if (t.dataset.dist) { focus = t.dataset.dist; tab = 'place'; }
+    else if (t.dataset.goto) { focus = LOCS[t.dataset.goto].d; tab = 'place'; }
+    else if (t.dataset.tab) tab = t.dataset.tab;
+    else if (t.id === 'skipJob') { S.phase = 'downtime'; showEntanglement('You keep your heads down this cycle.'); return; }
+    else if (t.id === 'recruit') recruit();
+    else if (t.id === 'endDT') { endDowntime(); return; }
+    else if (t.id === 'showEnd') { showEnd(); return; }
     render();
   });
-  $('#btnPause').onclick = () => setPaused(!paused);
-  $('#btnHelp').onclick = () => { setPaused(true); help(); };
-  $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) { try { localStorage.removeItem('scoundrels.save.v2'); } catch (e) {} newRun(); selected = null; focus = LAIR; setPaused(true); closeModal(); render(); renderLog(); } };
-  document.addEventListener('keydown', e => { if (e.code === 'Space' && !modalOpen()) { e.preventDefault(); setPaused(!paused); } });
+  document.body.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.dt) { const id = +t.dataset.dt; if (t.value) S.dt[id] = { k: t.value, f: t.value === 'court' ? 'watch' : null }; else delete S.dt[id]; render(); }
+    if (t.dataset.dtf) { S.dt[+t.dataset.dtf].f = t.value; }
+  });
+  $('#btnHelp').onclick = () => help();
+  $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); } };
 
   function help() {
     openModal('<h3>How it works</h3>' +
-      '<p>You run a crew of scoundrels in a haunted city. <b>Time passes</b> while unpaused (Space). Select a scoundrel (card or map token), click a district, then pick what to do there. Travelling takes time, so where your people are matters.</p>' +
-      '<p><b>Districts</b> each offer different things: a physicker in Gildmoor, the Watch house in the Magistry, a black market in Gutterlights. You can lie low and hustle on your own turf.</p>' +
-      '<p><b>Scores</b> (◆) are heists. Crew must be in the district or next door to join. Pick a plan, then watch it unfold. Roll d6s equal to the action rating and keep the highest: 6 is a success, 4–5 a success at a cost, 1–3 trouble. Step in at key moments: <b>push</b>, <b>flashback</b>, <b>resist</b>, or <b>abort</b>. A successful score in unclaimed ground makes it your turf; in rival ground it breaks their hold.</p>' +
-      '<p><b>Stress</b> at 9 means trauma. Four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> raises your wanted level — at 4 the Watch cracks down and the run ends. Local heat makes scores in that district harder. ' + cap(RIVAL) + ' expand when their clock fills. Upkeep is due every 7 days; turf pays income.</p>' +
-      '<p>Hold <b>' + TURF_WIN + ' districts</b> to rule the city.</p><button id="close">Got it</button>');
+      '<p>Every place in the city belongs to someone. Five factions (and the Watch) hold the turf, and each one is always scheming to take more. You start with one cellar. <b>Hold ' + TURF_WIN + ' places</b> to rule the city.</p>' +
+      '<p><b>Each cycle:</b> (1) choose a job — an offer from a faction, or one of your own against any place on the map; (2) the heist plays out and you step in at key moments; (3) the city pushes back; (4) downtime — one action per scoundrel; (5) <b>the factions move</b>.</p>' +
+      '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> takes a place for you; <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions at war with you come for your turf — and eventually your lair.</p>' +
+      '<p><b>The map:</b> each district has three places, coloured by owner (gold is yours). Arrows and rings show which faction is moving on what. ◆ marks a job offer. 🔥 is local heat.</p>' +
+      '<p><b>Rolls</b> follow Blades rules: d6s equal to the action rating, keep the highest. 6 = success, 4–5 = success at a cost, 1–3 = trouble. <b>Stress</b> at 9 means trauma; four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> fills your wanted level — at 4 the Watch cracks down and the run ends.</p>' +
+      '<button id="close">Got it</button>');
     $('#close').onclick = closeModal;
   }
 
-  function openPlan(sid) {
-    const s = score(sid); if (!s) return;
-    setPaused(true); focus = s.district;
-    let plan = s.intel ? s.weak : 'stealth'; const chosen = new Set();
+  function openPlan(j) {
+    focus = j.district;
+    let plan = S.intel ? j.weak : 'stealth'; const chosen = new Set();
     const draw = () => {
       const acts = [...new Set(OBSTACLES[plan].flatMap(o => o.a))];
-      const heat = S.dist[s.district].heat >= 3;
-      openModal('<h3>' + esc(s.name) + '</h3><div class="small">' + DIST[s.district].n + ' · tier ' + s.tier + ' · ' + s.payout + ' coin · +' + s.rep + ' rep · ' + s.heat + ' heat · intel ' + s.intel + (s.intel ? ' · weak to ' + PLANS[s.weak].n : '') + (rivalTurf(s) ? ' · ' + RIVAL + ' turf' : '') + '</div>' +
+      const ed = engagementDice(j, plan);
+      openModal('<h3>' + esc(j.name) + '</h3>' +
+        '<div class="small">' + DIST[j.district].n + ' · ' + KINDS[LOCS[j.target].kind].n + ' held by ' + fmt(j.victim) + ' (' + STATUS[S.fac[j.victim].status] + ' towards you) · tier ' + j.tier + (j.client ? ' · for ' + fmt(j.client) : ' · on your own account') + '</div>' +
+        '<p class="small">' + esc(JOBS[j.type].d) + '<br><b>If it works:</b> ' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat. <b>If it fails:</b> ' + esc(fname(j.victim)) + ' −1' + (j.client ? ', ' + esc(fname(j.client)) + ' −1' : '') + '.</p>' +
         '<div class="plans">' + Object.entries(PLANS).map(([k, p]) => '<button data-p="' + k + '" class="' + (k === plan ? 'on' : '') + '" title="' + p.hint + '">' + p.n + '</button>').join('') + '</div>' +
-        '<div class="small">' + PLANS[plan].hint + ' · ' + Math.min(4, 2 + s.tier) + ' obstacles · crew must be in ' + DIST[s.district].n + ' or next door</div>' +
+        '<div class="small">' + PLANS[plan].hint + ' · ' + Math.min(4, 2 + j.tier) + ' obstacles' + (S.intel ? ' · your intel says they\'re weak to ' + PLANS[j.weak].n : ' · gather intel in downtime to learn their weakness') + '</div>' +
         '<div class="pick">' + S.crew.map(m => {
-          const ok = canJoin(m, s);
-          const why = m.busy ? 'busy' : m.harm >= 3 ? 'laid up' : 'too far — in ' + DIST[m.loc].n;
+          const ok = m.harm < 3;
           const best = acts.map(a => ({ a, d: diceFor(m, a) })).filter(x => x.d > 0).sort((x, y) => y.d - x.d).slice(0, 3).map(x => cap(x.a) + ' ' + x.d + 'd').join(', ') || 'no useful skills';
-          return '<label class="' + (ok ? '' : 'dis') + '"><input type="checkbox" data-c="' + m.id + '" ' + (chosen.has(m.id) ? 'checked' : '') + ' ' + (ok ? '' : 'disabled') + '> <b>' + esc(m.name) + '</b> <span class="pb">' + m.pb + '</span> <span class="small">' + best + ' · stress ' + m.stress + (m.harm ? ' · ' + HARM[m.harm] : '') + (ok ? '' : ' · ' + why) + '</span></label>';
+          return '<label class="' + (ok ? '' : 'dis') + '"><input type="checkbox" data-c="' + m.id + '" ' + (chosen.has(m.id) ? 'checked' : '') + ' ' + (ok ? '' : 'disabled') + '> <b>' + esc(m.name) + '</b> <span class="pb">' + m.pb + '</span> <span class="small">' + best + ' · stress ' + m.stress + (m.harm ? ' · ' + HARM[m.harm] : '') + '</span></label>';
         }).join('') + '</div>' +
-        '<p>Engagement roll: <b>' + Math.max(0, engagementDice(s, plan)) + 'd</b> <span class="small">(1 + intel ' + Math.min(2, s.intel) + (plan === s.weak && s.intel ? ' + weakness 1' : '') + (s.tier >= 2 ? ' − 1 hard target' : '') + (heat ? ' − 1 local heat' : '') + ')</span> · Gear for flashbacks: ' + S.gear + '</p>' +
-        '<button id="go" ' + (chosen.size ? '' : 'disabled') + '>Launch the score</button> <button id="cancel">Not yet</button>');
+        '<p>Engagement roll: <b>' + Math.max(0, ed.n) + 'd</b> <span class="small">(' + ed.parts.map(p => p[0] + ' ' + (p[1] > 0 ? '+' : '') + p[1]).join(', ') + ')</span> · Gear for flashbacks: ' + S.gear + '</p>' +
+        '<button id="go" class="go" ' + (chosen.size ? '' : 'disabled') + '>Launch the job</button> <button id="cancel">Not yet</button>');
       box.querySelectorAll('[data-p]').forEach(b => (b.onclick = () => { plan = b.dataset.p; draw(); }));
       box.querySelectorAll('[data-c]').forEach(c => (c.onchange = () => { c.checked ? chosen.add(+c.dataset.c) : chosen.delete(+c.dataset.c); if (chosen.size > 4) chosen.delete(+c.dataset.c); draw(); }));
-      $('#cancel').onclick = closeModal;
-      $('#go').onclick = () => startHeist(sid, plan, [...chosen]);
+      $('#cancel').onclick = () => { closeModal(); render(); };
+      $('#go').onclick = () => startHeist(j, plan, [...chosen]);
     };
     draw();
   }
 
-  // ---- heist view
+  // ---------- heist view
   let chooseResolve = null;
   ui.wait = () => new Promise(r => setTimeout(r, fast ? 120 : 850));
   ui.choose = (q, opts) => new Promise(res => {
@@ -791,45 +881,66 @@ function initUI() {
       '<h2>Crew</h2>' + H.crew.map(m => '<div class="small"><b>' + first(m) + '</b> ' + pips(m.stress, STRESS_MAX) + ' <span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span>' + (m.out ? ' <span class="trauma">out</span>' : '') + '</div>').join('');
     const hl = $('#hlog'); hl.innerHTML = H.lines.map(l => '<div class="' + (l.cls || '') + '">' + l.t + '</div>').join(''); hl.scrollTop = hl.scrollHeight;
   };
-  async function startHeist(sid, plan, ids) {
+  async function startHeist(j, plan, ids) {
     fast = false;
-    openModal('<h3>' + esc(score(sid).name) + '</h3><div class="heist"><div id="hside"></div><div><div id="hlog"></div><div id="prompt"></div>' +
-      '<div class="row" style="margin-top:8px"><span><button id="abort">Abort the score</button> <button id="fast">Fast</button></span></div></div></div>');
+    openModal('<h3>' + esc(j.name) + '</h3><div class="heist"><div id="hside"></div><div><div id="hlog"></div><div id="prompt"></div>' +
+      '<div class="row" style="margin-top:8px"><span><button id="abort">Abort the job</button> <button id="fast">Fast</button></span></div></div></div>');
     $('#abort').onclick = () => { if (H) { H.aborted = true; if (chooseResolve) chooseResolve('accept'); } };
     $('#fast').onclick = e => { fast = !fast; e.target.classList.toggle('on', fast); };
-    const sum = await runHeist(sid, plan, ids);
+    const sum = await runHeist(j, plan, ids);
     ui.heistUpdate();
-    $('#prompt').innerHTML = '<div class="q">' + sum.text + '</div><div>+' + sum.coin + ' coin · +' + sum.rep + ' rep · +' + sum.heat + ' heat' +
-      (sum.dead.length ? ' · <span class="trauma">Lost: ' + sum.dead.join(', ') + '</span>' : '') + (sum.ups.length ? '<br>' + sum.ups.join('<br>') : '') + '</div>' +
-      '<button id="back">Back to the city</button>';
     $('#abort').disabled = true;
-    $('#back').onclick = () => { H = null; closeModal(); render(); renderLog(); if (S.over) ui.gameOver(); };
+    S.phase = 'downtime';
+    const head = '<div class="q">' + sum.text + '</div><div>+' + sum.coin + ' coin · +' + sum.rep + ' rep · +' + sum.heat + ' heat' +
+      (sum.dead.length ? ' · <span class="trauma">Lost: ' + sum.dead.join(', ') + '</span>' : '') + '</div>' +
+      (sum.effects.length ? '<div>' + sum.effects.join('<br>') + '</div>' : '') + (sum.ups.length ? '<div class="small">' + sum.ups.join('<br>') + '</div>' : '');
+    H = null;
+    if (S.over) { $('#prompt').innerHTML = head + '<button id="back">…</button>'; $('#back').onclick = showEnd; return; }
+    $('#prompt').innerHTML = head + '<button id="back">The city pushes back…</button>';
+    $('#back').onclick = () => showEntanglement();
   }
-
-  ui.gameOver = () => {
-    if (H) return; // shown after the heist summary
-    setPaused(true);
-    const words = { win: 'Your crew rules the city. Every fence, every watchman, every gang answers to you.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.' };
+  function showEntanglement(pre) {
+    const e = entanglement();
+    const finish = extra => {
+      if (extra) log(extra);
+      log(e.t);
+      save();
+      if (S.over) return showEnd();
+      openModal('<h3>Entanglements</h3>' + (pre ? '<p>' + pre + '</p>' : '') + '<p>' + e.t + '</p>' + (extra ? '<p>' + extra + '</p>' : '') + '<button id="close" class="go">On to downtime</button>');
+      $('#close').onclick = () => { closeModal(); render(); };
+    };
+    if (e.choice) {
+      openModal('<h3>Entanglements</h3>' + (pre ? '<p>' + pre + '</p>' : '') + '<p>' + e.t + '</p>' + e.choice.map(c => '<button data-ch="' + c.k + '" ' + (c.k === 'pay' && S.coin < 2 ? 'disabled' : '') + '>' + c.t + '</button>').join(' '));
+      box.querySelectorAll('[data-ch]').forEach(b => (b.onclick = () => finish(e.resolve(b.dataset.ch))));
+    } else finish();
+  }
+  function endDowntime() {
+    const lines = runDowntime();
+    if (S.over) return showEnd();
+    const R = factionTurn();
+    if (S.over) return showEnd();
+    openModal('<h3>Downtime</h3><div class="small">' + (lines.join('<br>') || 'Nobody did much.') + '</div>' +
+      '<h3 style="margin-top:12px">The city moves</h3>' + R.map(r => '<div class="rep' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '</div>').join('') +
+      '<p><button id="next" class="go">Begin cycle ' + (S.cycle + 1) + '</button></p>');
+    R.forEach(r => log(r.t));
+    $('#next').onclick = () => { newCycle(); closeModal(); render(); renderLog(); if (S.over) showEnd(); };
+    render();
+  }
+  function showEnd() {
+    const words = { win: 'Eight places answer to you. The factions that are left pay you tribute, and the Watch looks the other way.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.', lair: 'Your lair falls. Without it, the crew scatters to the winds.' };
     const hist = loadHistory();
     openModal('<h3>' + (S.over === 'win' ? 'Victory' : 'The end of the crew') + '</h3><p>' + words[S.over] + '</p>' +
-      '<p>' + Math.floor(S.time) + ' days · ' + S.scoresDone + ' scores · ' + turf() + ' districts · ' + S.rep + ' rep</p>' +
+      '<p>' + S.cycle + ' cycles · ' + S.scoresDone + ' jobs · ' + turf() + ' places held · ' + S.rep + ' rep</p>' +
       (S.fallen.length ? '<p class="small">Remembered: ' + S.fallen.map(f => esc(f.name) + ', ' + f.pb + ' (' + f.why + ')').join('; ') + '</p>' : '') +
-      '<h2>Past runs</h2><div class="small">' + hist.map(h => h.why + ' — day ' + h.days + ', ' + h.rep + ' rep, ' + h.scores + ' scores').join('<br>') + '</div>' +
-      '<p><button id="again">New run</button></p>');
-    $('#again').onclick = () => { newRun(); selected = null; focus = LAIR; closeModal(); render(); renderLog(); };
-  };
-
-  // ---- loop
-  let last = performance.now(), acc = 0;
-  function frame(now) {
-    const dt = Math.min(250, now - last); last = now;
-    if (!paused && !S.over && !S.inHeist && !modalOpen()) advance((dt * speed) / DAY_MS);
-    acc += dt; if (acc > 120) { acc = 0; render(); }
-    requestAnimationFrame(frame);
+      '<h2>Past runs</h2><div class="small">' + hist.map(h => h.why + ' — cycle ' + h.cycles + ', ' + (h.turf != null ? h.turf + ' places, ' : '') + h.scores + ' jobs').join('<br>') + '</div>' +
+      '<p><button id="again" class="go">New run</button> <button id="close">Look at the map</button></p>');
+    $('#again').onclick = () => { newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); };
+    $('#close').onclick = () => { closeModal(); render(); };
   }
-  if (!load() || !S.dist) { newRun(); help(); }
+  onGameOver = () => {};
+
+  if (!load()) { newRun(); help(); }
   render(); renderLog();
-  requestAnimationFrame(frame);
 }
 
-if (typeof module !== 'undefined') module.exports = { get S() { return S; }, newRun, advance, runHeist, startAct, canStart, ACTS, PLANS, ui, engagementDice, DIST, canJoin, hops, turf };
+if (typeof module !== 'undefined') module.exports = { get S() { return S; }, newRun, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
