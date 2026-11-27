@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scoundrels — a crew roguelite</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <div class="brand">SCOUNDRELS <span class="sub">a crew roguelite</span></div>
+  <div id="stats"></div>
+  <div class="controls">
+    <button id="btnPause" title="Space">▶ Play</button>
+    <button data-speed="1" class="spd on">1×</button>
+    <button data-speed="2" class="spd">2×</button>
+    <button data-speed="4" class="spd">4×</button>
+    <button id="btnHelp">?</button>
+    <button id="btnNew">New run</button>
+  </div>
+</header>
+<main>
+  <section class="col">
+    <h2>The Crew <span class="hint">click to select</span></h2>
+    <div id="crew"></div>
+  </section>
+  <section class="col mapcol">
+    <div id="map"></div>
+    <h2>Under way</h2>
+    <div id="running"></div>
+  </section>
+  <section class="col">
+    <div id="district"></div>
+    <h2>Pressure</h2>
+    <div id="threats"></div>
+    <h2>Scores on offer</h2>
+    <div id="scorelist"></div>
+  </section>
+</main>
+<footer>
+  <div id="log"></div>
+  <div class="credits">Mechanics based on <i>Blades in the Dark</i> (bladesinthedark.com), by John Harper / One Seven Design, used under CC BY 3.0.</div>
+</footer>
+<div id="modal" class="hidden"><div id="modalBox"></div></div>
+<script src="game.js"></script>
+</body>
+</html>

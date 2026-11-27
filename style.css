@@ -1,0 +1,93 @@
+:root{--bg:#121214;--panel:#1b1b1f;--panel2:#232329;--ink:#e6e1d6;--dim:#8d877b;--gold:#d9a441;--red:#c4493b;--blue:#5b8fb9;--green:#6fa56a;--line:#33333b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Georgia,"Iowan Old Style",serif;height:100vh;display:flex;flex-direction:column}
+button{font:inherit;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--gold)}
+button:disabled{opacity:.4;cursor:default}
+button.on{border-color:var(--gold);color:var(--gold)}
+header{display:flex;align-items:center;gap:20px;padding:8px 16px;border-bottom:1px solid var(--line);background:#0d0d0f}
+.brand{font-weight:bold;letter-spacing:3px;color:var(--gold)}
+.brand .sub{font-weight:normal;letter-spacing:0;color:var(--dim);font-style:italic;font-size:12px}
+#stats{flex:1;display:flex;gap:18px;flex-wrap:wrap}
+#stats .st b{color:var(--gold)}
+.controls{display:flex;gap:6px}
+main{flex:1;display:grid;grid-template-columns:320px 1fr 360px;gap:12px;padding:12px;overflow:hidden}
+.col{overflow-y:auto;padding-right:4px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:2px;color:var(--dim);margin:6px 0 8px;font-weight:normal}
+h2 .hint{text-transform:none;letter-spacing:0;font-style:italic;font-size:11px;margin-left:6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px}
+.member{cursor:pointer}
+.member.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold) inset}
+.member.busy{opacity:.75}
+.mhead{display:flex;justify-content:space-between;align-items:baseline}
+.pb{color:var(--gold);font-style:italic}
+.small{font-size:12px;color:var(--dim)}
+.pips{letter-spacing:1px;font-family:monospace}
+.pips .f{color:var(--red)} .pips .e{color:#444}
+.harm1{color:#d8b25a}.harm2{color:#d87a3a}.harm3{color:var(--red)}
+.trauma{color:var(--red)}
+.trait{color:var(--blue)}
+.act{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.act button{min-width:110px}
+.bar{height:6px;background:#2a2a30;border-radius:3px;overflow:hidden;margin-top:4px}
+.bar>div{height:100%;background:var(--gold)}
+.clock{display:inline-flex;gap:2px;vertical-align:middle}
+.clock i{display:inline-block;width:12px;height:12px;border:1px solid var(--dim);border-radius:2px}
+.clock i.f{background:var(--red);border-color:var(--red)}
+.clock.gold i.f{background:var(--gold);border-color:var(--gold)}
+.clock.blue i.f{background:var(--blue);border-color:var(--blue)}
+.row{display:flex;justify-content:space-between;align-items:center;margin:3px 0}
+.score .btns{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.tag{display:inline-block;font-size:11px;padding:0 6px;border-radius:8px;border:1px solid var(--line);color:var(--dim);margin-right:4px}
+.tag.rival{color:var(--red);border-color:var(--red)}
+footer{border-top:1px solid var(--line);padding:6px 16px;background:#0d0d0f}
+#log{height:84px;overflow-y:auto;font-size:12px;color:var(--dim)}
+#log div:first-child{color:var(--ink)}
+.credits{font-size:10px;color:#5d584f;margin-top:2px}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:10}
+#modal.hidden{display:none}
+#modalBox{background:var(--panel);border:1px solid var(--gold);border-radius:8px;padding:16px 20px;width:min(860px,94vw);max-height:90vh;overflow-y:auto}
+#modalBox h3{margin:0 0 8px;color:var(--gold)}
+.plans{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 10px}
+.pick{display:flex;flex-direction:column;gap:4px;margin:6px 0}
+.pick label{display:flex;gap:8px;align-items:center;padding:4px 6px;border:1px solid var(--line);border-radius:4px;cursor:pointer}
+.pick label.dis{opacity:.4;cursor:default}
+.heist{display:grid;grid-template-columns:240px 1fr;gap:14px}
+.obs{padding:3px 6px;border-left:3px solid var(--line);margin:3px 0}
+.obs.cur{border-left-color:var(--gold)}
+.obs.done{border-left-color:var(--green);color:var(--dim)}
+#hlog{height:300px;overflow-y:auto;background:#141417;border:1px solid var(--line);border-radius:4px;padding:6px 8px;font-size:13px}
+#hlog .r6{color:var(--green)}#hlog .r4{color:#d8b25a}#hlog .r1{color:var(--red)}#hlog .sys{color:var(--dim);font-style:italic}
+#prompt{min-height:44px;margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#prompt .q{width:100%;color:var(--gold)}
+.pos-controlled{color:var(--green)}.pos-risky{color:#d8b25a}.pos-desperate{color:var(--red)}
+.dice{font-size:20px;vertical-align:middle;letter-spacing:2px}
+
+.mapcol{display:flex;flex-direction:column}
+#map{flex:1;min-height:420px;background:#0b1014;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#map svg{width:100%;height:100%;display:block}
+#map .land{fill:#1b1d20;stroke:#1b1d20;stroke-width:230;stroke-linejoin:round}
+#map .road{stroke:#4a4538;stroke-width:6;stroke-dasharray:14 8}
+#map .dist{cursor:pointer}
+#map .dist circle{fill:#26262b;stroke:#3a3a42;stroke-width:3}
+#map .dist.you circle{fill:#3a2f17;stroke:var(--gold)}
+#map .dist.rival circle{fill:#3a1c19;stroke:var(--red)}
+#map .dist.focus circle{stroke:#fff;stroke-width:5}
+#map .dist:hover circle{stroke-width:6}
+#map text{text-anchor:middle;fill:var(--ink);font-family:Georgia,serif;pointer-events:none}
+#map .dname{font-size:22px;font-weight:bold}
+#map .dsub{font-size:15px;fill:var(--dim);font-style:italic}
+#map .dheat{font-size:14px}
+#map .dreach{font-size:14px;fill:var(--gold)}
+#map .dist .badge circle{fill:var(--gold);stroke:none}
+#map .dist .badge text{fill:#111;font-size:15px;font-weight:bold}
+#map .tok{cursor:pointer}
+#map .tok circle{fill:#d8d2c4;stroke:#111;stroke-width:3}
+#map .tok.busy circle{fill:#8d877b}
+#map .tok.hurt circle{fill:#c4493b}
+#map .tok.sel circle{stroke:var(--gold);stroke-width:6}
+#map .tok text{fill:#111;font-size:15px;font-weight:bold}
+.card.tight{padding:5px 8px;margin-bottom:5px}
+[data-dist].card{cursor:pointer}
+.big{font-size:16px;color:var(--gold)}
+.own-you{color:var(--gold)}.own-rival{color:var(--red)}.own-none{color:var(--dim)}
