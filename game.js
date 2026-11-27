@@ -999,8 +999,14 @@ function initUI() {
   function zoomTo(k) { const svg = $('#mapsvg'), r = svg.getBoundingClientRect(), [x, y] = GEO.info[k].c; const W = window.innerWidth <= 900 ? 900 : 1300, k2 = W / r.width; view.w = W; view.h = r.height * k2; view.x = x - (r.width / 2 + (W === 900 ? 0 : 45)) * k2; view.y = y - (r.height / 2) * k2; applyView(); }
   $('#mapReset').onclick = fitCity;
 
+  // grey (the Watch) is too faint to read as a fill
+  const clockInk = col => (col === '#9b9891' ? '#5f5c56' : col);
+  const pie = (n, max, color) => '<span class="pie"><svg viewBox="-18 -18 36 36" aria-hidden="true">' + svgClock(0, 0, n, max, color, '') + '</svg><b>' + n + '/' + max + '</b></span>';
+  // a line with a clock first, then what it means
+  const clockLine = (n, max, color, html, cls) => '<div class="cline' + (cls ? ' ' + cls : '') + '">' + pie(n, max, color) + '<span>' + html + '</span></div>';
   // a Blades-style clock: a circle cut into segments, n of them filled
   function svgClock(cx, cy, n, max, color, cls) {
+    color = clockInk(color);
     const r = 15; let p = '<g class="mclock ' + (cls || '') + '">';
     for (let i = 0; i < max; i++) {
       const a0 = -Math.PI / 2 + (2 * Math.PI * i) / max, a1 = -Math.PI / 2 + (2 * Math.PI * (i + 1)) / max;
@@ -1046,7 +1052,7 @@ function initUI() {
     if (S.siege) add(S.siege.target, { n: S.siege.clock, max: S.siege.max, color: fcolor('watch'), cls: 'danger', t: 'Watch siege: ' + S.siege.clock + '/' + S.siege.max });
     for (const [id, list] of Object.entries(clocksAt)) {
       const [x, y] = placePos(id);
-      list.forEach((c, i) => (s += '<g data-loc="' + id + '"><title>' + esc(c.t) + '</title>' + svgClock(x - 44 - i * 36, y, c.n, c.max, c.color, c.cls) + '</g>'));
+      list.forEach((c, i) => (s += '<g data-loc="' + id + '"><title>' + esc(c.t) + '</title>' + svgClock(x - 46 - i * 38, y, c.n, c.max, c.color, c.cls) + '</g>'));
     }
     $('#dyn').innerHTML = s;
   }
@@ -1059,32 +1065,32 @@ function initUI() {
     $('#side').innerHTML = tab === 'jobs' ? jobsHTML() : tab === 'place' ? placeHTML() : factionsHTML();
   }
   function jobsHTML() {
-    return '<div class="small" style="margin:6px 0">Factions will pay you to hit their enemies. Or click any place on the map to plan a job of your own.</div>' +
+    return clocksHTML() + (Object.keys(claims()).length || threats().length ? '<h2 style="margin-top:12px">Offers</h2>' : '') + '<div class="small" style="margin:6px 0">Factions will pay you to hit their enemies. Or click any place on the map to plan a job of your own.</div>' +
       S.offers.map(j => '<div class="card offer" data-goto="' + j.target + '">' +
         '<div class="row"><b>' + esc(j.name) + '</b><span class="small">tier ' + j.tier + '</span></div>' +
         '<div class="small">For ' + fmt(j.client) + ' · against ' + fmt(j.victim) + ' · ' + DIST[j.district].n + '</div>' +
-        '<div class="small">' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat</div>' +
+        '<ul class="effects">' + jobEffects(j).split(' · ').concat(['+' + j.heat + ' heat']).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>' +
         '<div class="btns"><button data-offer="' + j.id + '" class="go">Take the job</button></div></div>').join('') +
-      (S.offers.length ? '' : '<div class="small">No offers this cycle.</div>') + clocksHTML();
+      (S.offers.length ? '' : '<div class="small">No offers this cycle.</div>');
   }
   // every clock that involves you, in one place
   function clocksHTML() {
     const cl = Object.entries(claims()).filter(([id]) => owner(id) !== 'you');
     const th = threats();
     if (!cl.length && !th.length) return '';
-    return '<h2 style="margin-top:12px">Clocks</h2>' +
-      cl.map(([id, c]) => '<div class="card" data-goto="' + id + '"><div class="row"><b>Taking ' + esc(LOCS[id].n) + '</b>' + clock(c.clock, c.max, '#141414') + '</div><div class="small">From ' + fmt(owner(id)) + ', who shore it up by 1 in any cycle you don\'t hit it.</div>' +
+    return '<h2 style="margin-top:4px">Clocks</h2>' +
+      cl.map(([id, c]) => '<div class="card" data-goto="' + id + '">' + clockLine(c.clock, c.max, '#141414', '<b>Taking ' + esc(LOCS[id].n) + '</b><br><span class="small">from ' + fmt(owner(id)) + ' · they shore it up by 1 in any cycle you don\'t hit it</span>', 'mine') +
         (S.phase === 'jobs' && !S.over ? '<div class="btns"><button data-job="seize" data-target="' + id + '" class="go">Keep going</button></div>' : '') + '</div>').join('') +
-      th.map(t => '<div class="card danger" data-goto="' + t.loc + '"><div class="row"><b>' + (t.f === 'watch' ? 'The Watch besieges ' : cap(fname(t.f)) + ' move on ') + esc(LOCS[t.loc].n) + '</b>' + clock(t.g.clock, t.g.max, fcolor(t.f)) + '</div><div class="small">' + (t.f === 'watch' ? 'Lie low or bribe the Watch to bring your wanted level down, or defend in downtime.' : 'Defend it in downtime, or sabotage them.') + '</div></div>').join('');
+      th.map(t => '<div class="card danger" data-goto="' + t.loc + '">' + clockLine(t.g.clock, t.g.max, fcolor(t.f), '<b>' + (t.f === 'watch' ? 'The Watch besieges ' : cap(fname(t.f)) + ' move on ') + esc(LOCS[t.loc].n) + '</b><br><span class="small">' + (t.f === 'watch' ? 'Lie low or bribe the Watch to cool things down, or defend it in downtime.' : 'Defend it in downtime, or sabotage them.') + '</span>', 'danger') + '</div>').join('');
   }
   function placeHTML() {
     const D = DIST[focus];
     let html = '<div class="small">Local heat ' + clock(S.dheat[focus], 4) + (S.dheat[focus] >= 3 ? ' <span class="trauma">−1d engagement here</span>' : '') + ' · next to ' + near(focus).map(d => DIST[d].n).join(', ') + '</div>';
     D.locs.forEach((_, i) => {
       const id = focus + '.' + i, L = LOCS[id], o = owner(id), K = KINDS[L.kind];
-      const threats = players().filter(f => S.fac[f].goal && S.fac[f].goal.target === id).map(f => '<div class="small">⚔ ' + fmt(f) + ' are moving on it ' + clock(S.fac[f].goal.clock, S.fac[f].goal.max, fcolor(f)) + '</div>').join('') +
-        (claims()[id] ? '<div class="small">◆ Your clock to take it ' + clock(claims()[id].clock, claims()[id].max, '#141414') + ' (they shore it up by 1 in any cycle you don\'t hit it)</div>' : '') +
-        (S.siege && S.siege.target === id ? '<div class="small trauma">✠ The Watch is besieging it ' + clock(S.siege.clock, S.siege.max, fcolor('watch')) + '</div>' : '');
+      const threats = (S.siege && S.siege.target === id ? clockLine(S.siege.clock, S.siege.max, fcolor('watch'), '<b>The Watch</b> is besieging it', 'danger') : '') +
+        players().filter(f => S.fac[f].goal && S.fac[f].goal.target === id).map(f => clockLine(S.fac[f].goal.clock, S.fac[f].goal.max, fcolor(f), fmt(f) + ' ' + (o === 'you' ? 'want it from you' : 'are moving on it'), o === 'you' ? 'danger' : '')).join('') +
+        (claims()[id] ? clockLine(claims()[id].clock, claims()[id].max, '#141414', '<b>You</b> are taking it. They shore it up by 1 in any cycle you don\'t hit it.', 'mine') : '');
       const offers = S.offers.filter(j => j.target === id);
       let acts = '';
       if (S.phase === 'jobs' && o !== 'you' && o !== 'watch' && !S.over) {
@@ -1111,7 +1117,7 @@ function initUI() {
       return '<div class="card fac" style="border-left:4px solid ' + F.color + '"><div class="row"><b>' + swatch(f) + esc(cap(F.n)) + '</b><span class="small">tier ' + F.tier + ' · ' + holdings(f).length + ' holdings</span></div>' +
         '<div class="small">' + F.d + '</div>' +
         '<div class="row"><span>Towards you</span>' + statusTag(f) + '</div>' +
-        (g ? '<div class="small">Goal: take ' + esc(LOCS[g.target].n) + ' from ' + fmt(g.victim) + ' ' + clock(g.clock, g.max, F.color) + (S.fac[f].stalled ? ' <i>(sabotaged)</i>' : '') + '</div>' : '<div class="small">No current goal.</div>') +
+        (g ? '<div class="small">' + clockLine(g.clock, g.max, F.color, 'Taking <b>' + esc(LOCS[g.target].n) + '</b> from ' + fmt(g.victim) + (S.fac[f].stalled ? ' <i>(sabotaged)</i>' : ''), g.victim === 'you' ? 'danger' : '') + '</div>' : '<div class="small">No current goal.</div>') +
         (rels ? '<div class="small rels">' + rels + '</div>' : '') + '</div>';
     }).join('');
   }

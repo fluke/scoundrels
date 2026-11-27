@@ -26,7 +26,7 @@ header button{background:var(--paper);color:var(--ink)}
 header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 .controls{display:flex;gap:6px}
 .card{background:var(--paper);border-bottom:1px solid var(--ink);padding:8px 2px 8px;margin-bottom:6px}
-.small{font-size:13.5px;color:var(--ink2)}
+.small{font-size:14.5px;color:#2e2d2a}
 .hint{font:italic 12px var(--body)}
 .mhead{display:flex;justify-content:space-between;align-items:baseline}
 .mhead b{font:16px var(--display);font-weight:normal;text-transform:uppercase;letter-spacing:.3px}
@@ -229,4 +229,18 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 #mapsvg .mclock.danger .ring{stroke:var(--red);stroke-width:4}
 .card.danger{border-left:4px solid var(--red)}
 #mapsvg .mclock{transform-box:fill-box;transform-origin:center}
-#mapsvg.far .mclock{transform:scale(1.7)}
+#mapsvg.far .mclock{transform:scale(1.25)}
+
+/* clocks in the panels: a pie and its count, then what it means */
+.cline{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:15px;line-height:1.3}
+.cline.danger{color:var(--blood)}
+.pie{display:inline-flex;flex-direction:column;align-items:center;flex:none;width:40px}
+.pie svg{width:34px;height:34px;display:block}
+.pie b{font:12px var(--display);font-weight:normal;letter-spacing:.5px;margin-top:1px}
+.pie path{stroke:var(--ink);stroke-width:1;stroke-opacity:.6}
+.pie .ring{fill:none;stroke:var(--ink);stroke-width:2.5}
+.cline.danger .pie .ring{stroke:var(--red);stroke-width:4}
+/* job offers: one effect per line */
+ul.effects{margin:4px 0 6px;padding-left:18px;font-size:14.5px;line-height:1.35}
+ul.effects li{margin:1px 0}
+ul.effects li::marker{color:var(--red)}
