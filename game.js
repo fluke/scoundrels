@@ -177,6 +177,8 @@ const showDice = r => r.dice.map(x => FACES[x]).join('');
 let S = null;
 const nid = () => S.nextId++;
 const member = id => S.crew.find(m => m.id === id);
+const spider = () => S.crew.find(m => m.isYou);
+const hands = () => S.crew.filter(m => !m.isYou); // the people you send on jobs
 const owner = id => S.loc[id].owner;
 const holdings = f => Object.keys(LOCS).filter(id => S.loc[id].owner === f);
 const turf = () => holdings('you').length;
@@ -205,7 +207,7 @@ function makeMember(pb) {
   const m = { id: nid(), name: first + ' ' + pick(LAST), pb, actions, vice: pick(VICES), stress: 0, harm: 0,
     traumas: [], traits: [], bond: null, xp: 0, out: false, scores: 0 };
   if (rnd() < 0.6) m.traits.push(pick(Object.keys(TRAITS)));
-  const others = S.crew.filter(o => !o.bond);
+  const others = S.crew.filter(o => !o.bond && !o.isYou);
   if (others.length && rnd() < 0.35) { const o = pick(others); m.bond = o.id; o.bond = m.id; }
   return m;
 }
@@ -220,10 +222,11 @@ function newRun() {
   Object.keys(FACTIONS).forEach(f => (S.fac[f] = { status: 0, goal: null, stalled: false }));
   START_RELS.forEach(([a, b, v]) => setRel(a, b, v));
   S.fac.kings.status = -1; // you set up on their turf
-  shuffle(Object.keys(PLAYBOOKS)).slice(0, 3).forEach(pb => S.crew.push(makeMember(pb)));
+  const you = makeMember('Spider'); you.isYou = true; you.traits = []; S.crew.push(you);
+  shuffle(Object.keys(PLAYBOOKS).filter(p => p !== 'Spider')).slice(0, 3).forEach(pb => S.crew.push(makeMember(pb)));
   players().forEach(f => (S.fac[f].goal = pickGoal(f)));
   S.offers = genOffers();
-  log('Your crew takes a cold cellar in Rook\'s End, on Gutter Kings ground. Every corner of this city belongs to someone.');
+  log('You — ' + you.name + ', the Spider — take a cold cellar in Rook\'s End, on Gutter Kings ground. Every corner of this city belongs to someone.');
 }
 
 // ---- dice for a member on an action
@@ -276,9 +279,12 @@ function removeMember(m, why) {
   log(m.name + ' ' + why + '.');
 }
 function checkDeaths() {
+  const you = spider();
+  if (you && you.harm >= 4) { removeMember(you, 'is dead'); return endRun('spider'); }
+  if (you && you.retiring) { removeMember(you, 'has had enough and leaves the life'); return endRun('spider'); }
   S.crew.filter(m => m.harm >= 4).forEach(m => removeMember(m, 'is dead'));
   S.crew.filter(m => m.retiring && !S.inHeist).forEach(m => removeMember(m, 'has had enough and leaves the life'));
-  if (!S.over && S.crew.length === 0) endRun('nocrew');
+  if (!S.over && !hands().length && S.coin < 2) endRun('nocrew');
 }
 function checkWin() { if (!S.over && turf() >= TURF_WIN) endRun('win'); }
 let onGameOver = () => {};
@@ -444,7 +450,7 @@ function entanglement() {
   if (r <= 3) return { t: 'A quiet stretch. Nobody comes knocking.' };
   if (r === 4) { const m = pick(S.crew); addStress(m, 2); return { t: 'Bad dreams and worse company: ' + m.name + ' +2 stress.' }; }
   if (r === 5) return { t: 'A Watch sergeant comes round with his hand out.', choice: [{ k: 'pay', t: 'Pay him (2 coin)' }, { k: 'refuse', t: 'Refuse (+2 heat)' }], resolve: k => { if (k === 'pay' && S.coin >= 2) { S.coin -= 2; return 'You pay. He tips his cap.'; } addHeat(2); return 'He leaves, writing in his little book. +2 heat.'; } };
-  if (r === 6 && enemies.length) { const f = enemies[0], m = pick(S.crew); addHarm(m, 2); checkDeaths(); return { t: cap(fname(f)) + ' jump ' + m.name + ' in an alley: ' + HARM[m.harm] + '.' }; }
+  if (r === 6 && enemies.length) { const f = enemies[0], m = pick(hands().length ? hands() : S.crew); addHarm(m, 2); checkDeaths(); return { t: cap(fname(f)) + ' jump ' + m.name + ' in an alley: ' + HARM[m.harm] + '.' }; }
   if (r >= 7) { const lost = Math.min(S.coin, 3); S.coin -= lost; addHeat(1); return { t: 'The Watch raid one of your haunts: −' + lost + ' coin, +1 heat.' }; }
   addHeat(1); return { t: 'Loose talk in the taverns: +1 heat.' };
 }
@@ -458,10 +464,12 @@ function dtOK(m, k) {
 }
 function runDowntime() {
   const lines = [];
-  for (const m of S.crew.slice()) {
-    const plan = S.dt[m.id]; if (!plan || !dtOK(m, plan.k)) continue;
+  const jobs = [];
+  for (const m of S.crew) { jobs.push([m, S.dt[m.id]]); if (m.isYou) jobs.push([m, S.dt['b' + m.id]]); }
+  for (const [m, plan] of jobs) {
+    if (!plan || !S.crew.includes(m) || !dtOK(m, plan.k)) continue;
     const A = DT[plan.k];
-    const R = A.a ? roll(bestAction(m, A.a).d) : null;
+    const R = A.a ? roll(bestAction(m, A.a).d + (m.isYou && plan.k === 'court' ? 1 : 0)) : null;
     const res = R ? ' (' + showDice(R) + ')' : '';
     switch (plan.k) {
       case 'vice': {
@@ -487,7 +495,7 @@ function runDowntime() {
         break;
       }
     }
-    if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); m.actions[a]++; lines.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); }
+    if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); if (!a) continue; m.actions[a]++; lines.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); }
   }
   S.dt = {};
   checkDeaths();
@@ -495,7 +503,7 @@ function runDowntime() {
   return lines;
 }
 function recruit() {
-  if (S.coin < 2 || S.crew.length >= 6) return null;
+  if (S.coin < 2 || hands().length >= 5) return null;
   S.coin -= 2; const n = makeMember(); S.crew.push(n); log(n.name + ', a ' + n.pb + ', joins the crew.'); return n;
 }
 
@@ -524,14 +532,14 @@ function newCycle() {
 let H = null;
 const POS = ['controlled', 'risky', 'desperate'];
 async function runHeist(job, plan, ids) {
-  const crew = ids.map(member);
+  const crew = ids.map(member).filter(m => m && !m.isYou);
   crew.forEach(m => { m.out = false; m.luckUsed = false; });
   S.inHeist = true;
   const pool = shuffle(OBSTACLES[plan]).slice(0, Math.min(4, 2 + job.tier));
   H = { job, plan, crew, alarm: 0, alarmMax: 4, pos: 1, obstacles: pool.map(o => ({ ...o, done: false })), cur: 0,
     flashbacks: 2, bonusCoin: 0, heatExtra: plan === 'assault' ? 2 : 0, aborted: false, lines: [] };
   const say = (t, cls) => { H.lines.push({ t, cls }); ui.heistUpdate(); };
-  say('The crew moves on ' + LOCS[job.target].n + ' in ' + DIST[job.district].n + '. Plan: ' + PLANS[plan].n + '.', 'sys');
+  say('You send ' + crew.map(m => m.name.split(' ')[0]).join(', ') + ' against ' + LOCS[job.target].n + ' in ' + DIST[job.district].n + '. The plan: ' + PLANS[plan].n + '. You watch from the shadows.', 'sys');
   await ui.wait();
   const ed = engagementDice(job, plan).n;
   const er = roll(ed);
@@ -563,16 +571,18 @@ async function runHeist(job, plan, ids) {
       while (r.best <= 3) {
         if (m.traits.includes('Lucky') && !m.luckUsed) { m.luckUsed = true; r = roll(dice); say('&nbsp;&nbsp;Lucky! Reroll: ' + showDice(r) + ' ' + label(r), cls(r)); continue; }
         const opts = [];
-        if (!pushed) opts.push({ k: 'push', t: 'Push yourself (+1d, ' + m.name.split(' ')[0] + ' takes 2 stress)' });
-        if (!flashed && H.flashbacks > 0) opts.push({ k: 'flash', t: 'Flashback — ' + (S.gear > 0 ? 'spend 1 gear' : '2 stress') + ' (+1d, controlled) [' + H.flashbacks + ' left]' });
+        const fn = m.name.split(' ')[0], you = spider();
+        if (!pushed) opts.push({ k: 'push', t: 'Lean on ' + fn + ' (+1d, ' + fn + ' takes 2 stress)' });
+        if (!flashed && H.flashbacks > 0 && you) opts.push({ k: 'flash', t: 'Flashback: you planned for this (' + (S.gear > 0 ? '1 gear' : '2 of your stress') + '; +1d, controlled) [' + H.flashbacks + ' left]' });
         if (!opts.length) break;
         opts.push({ k: 'accept', t: 'Let it ride' });
-        const c = await ui.choose(m.name + ' is about to fail. Intervene?', opts);
-        if (c === 'push') { pushed = true; addStress(m, 2, true); dice++; r = roll(dice); say('&nbsp;&nbsp;' + m.name + ' digs deep: ' + showDice(r) + ' ' + label(r), cls(r)); }
+        const c = await ui.choose(fn + ' is about to fail. Do you step in?', opts);
+        if (c === 'push') { pushed = true; addStress(m, 2, true); dice++; r = roll(dice); say('&nbsp;&nbsp;You lean on ' + fn + ', who digs deep: ' + showDice(r) + ' ' + label(r), cls(r)); }
         else if (c === 'flash') {
-          flashed = true; H.flashbacks--; if (S.gear > 0) S.gear--; else addStress(m, 2, true);
+          flashed = true; H.flashbacks--; if (S.gear > 0) S.gear--; else addStress(you, 2);
           H.pos = 0; dice++; r = roll(dice);
-          say('&nbsp;&nbsp;<i>Flashback:</i> "Of course — we planned for this." ' + showDice(r) + ' ' + label(r), cls(r));
+          say('&nbsp;&nbsp;<i>Flashback:</i> a week ago, you saw this coming and arranged for it. ' + showDice(r) + ' ' + label(r), cls(r));
+          checkDeaths(); if (S.over) return finishHeist('abort');
         } else break;
         if (m.out) break;
       }
@@ -596,8 +606,16 @@ async function consequence(m, say) {
   const c = pick(table);
   const cool = m.traits.includes('Cool-headed') ? 1 : 0;
   const harm = async lvl => {
-    const c2 = await ui.choose(m.name + ' is about to take level ' + lvl + ' harm (' + HARM[lvl] + (lvl >= 3 && m.harm >= 2 ? ' — this would kill them' : '') + ').', [
-      { k: 'resist', t: 'Resist (roll Prowess, costs stress, reduces harm by 1)' }, { k: 'take', t: 'Take it' }]);
+    const you = spider(), fn = m.name.split(' ')[0];
+    const opts = [{ k: 'resist', t: fn + ' resists (rolls Prowess, ' + fn + ' takes the stress, harm −1)' }];
+    if (you) opts.push({ k: 'shield', t: 'You take the fall (you roll Resolve and take the stress, harm −1)' });
+    opts.push({ k: 'take', t: 'Let ' + fn + ' take it' });
+    const c2 = await ui.choose(m.name + ' is about to take level ' + lvl + ' harm (' + HARM[lvl] + (lvl >= 3 && m.harm >= 2 ? ' — this would kill them' : '') + ').', opts);
+    if (c2 === 'shield') {
+      const r = roll(attr(you, 'resolve')); const cost = r.crit ? 0 : 6 - r.best;
+      addStress(you, cost); lvl -= 1;
+      say('&nbsp;&nbsp;You pull strings to cover for ' + fn + ' ' + showDice(r) + ': you take ' + cost + ' stress.', 'sys');
+    }
     if (c2 === 'resist') {
       const n = attr(m, 'prowess') + (m.traits.includes('Steady') ? 1 : 0);
       const r = roll(n); const cost = r.crit ? 0 : 6 - r.best;
@@ -632,7 +650,7 @@ function finishHeist(outcome) {
   if (outcome === 'success') S.scoresDone++;
   const effects = applyJob(j, outcome, H.alarm >= 2);
   const ups = [];
-  H.crew.forEach(m => { if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); m.actions[a]++; ups.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); } });
+  H.crew.forEach(m => { if (m.xp >= 4) { m.xp -= 4; const opts = ALL_ACTIONS.filter(a => m.actions[a] < 3); const a = pick(opts.filter(x => m.actions[x] > 0).concat(opts)); if (!a) return; m.actions[a]++; ups.push(m.name + ' improves ' + cap(a) + ' to ' + m.actions[a] + '.'); } });
   S.offers = S.offers.filter(o => o.id !== j.id);
   const words = { success: 'The job comes off.', blown: 'The alarm is up — the crew scatters with what they can carry.', routed: 'The crew is broken and drags itself home.', abort: 'You call it off and slip away.' };
   log(j.name + ': ' + words[outcome] + ' +' + coin + ' coin, +' + rep + ' rep, +' + heat + ' heat. ' + effects.join(' '));
@@ -672,15 +690,16 @@ function initUI() {
   function memberHTML(m) {
     const top = ALL_ACTIONS.filter(a => m.actions[a] > 0).sort((a, b) => m.actions[b] - m.actions[a]).map(a => cap(a) + ' ' + dots(m.actions[a])).join(' · ');
     const bond = m.bond && member(m.bond) ? ' · <span class="trait">old partners with ' + first(member(m.bond)) + '</span>' : '';
-    let dt = '';
-    if (S.phase === 'downtime') {
-      const plan = S.dt[m.id] || {};
-      dt = '<div class="dt"><select data-dt="' + m.id + '"><option value="">— no action —</option>' +
+    const slot = key => {
+      const plan = S.dt[key] || {};
+      return '<div class="dt"><select data-dt="' + key + '"><option value="">— no action —</option>' +
         Object.entries(DT).map(([k, A]) => '<option value="' + k + '" ' + (plan.k === k ? 'selected' : '') + ' ' + (dtOK(m, k) ? '' : 'disabled') + '>' + A.n + '</option>').join('') + '</select>' +
-        (plan.k === 'court' ? ' <select data-dtf="' + m.id + '">' + ['watch'].concat(players()).map(f => '<option value="' + f + '" ' + (plan.f === f ? 'selected' : '') + '>' + esc(FACTIONS[f].short) + '</option>').join('') + '</select>' : '') +
-        (plan.k ? '<div class="small">' + DT[plan.k].d + (DT[plan.k].a ? ' · ' + DT[plan.k].a.map(cap).join('/') : '') + '</div>' : '') + '</div>';
-    }
-    return '<div class="card member">' +
+        (plan.k === 'court' ? ' <select data-dtf="' + key + '">' + ['watch'].concat(players()).map(f => '<option value="' + f + '" ' + (plan.f === f ? 'selected' : '') + '>' + esc(FACTIONS[f].short) + '</option>').join('') + '</select>' : '') +
+        (plan.k ? '<div class="small">' + DT[plan.k].d + (DT[plan.k].a ? ' · ' + DT[plan.k].a.map(cap).join('/') : '') + (m.isYou && plan.k === 'court' ? ' · +1d: your web of contacts' : '') + '</div>' : '') + '</div>';
+    };
+    const dt = S.phase === 'downtime' ? slot(String(m.id)) + (m.isYou ? slot('b' + m.id) : '') : '';
+    return '<div class="card member' + (m.isYou ? ' you' : '') + '">' +
+      (m.isYou ? '<div class="youbar">You — the Spider</div><div class="small"><i>You don\'t go on jobs. You plan them, pay for flashbacks with your own nerve, and take the fall when it counts. Two downtime actions.</i></div>' : '') +
       '<div class="mhead"><b>' + esc(m.name) + '</b><span class="pb">' + m.pb + '</span></div>' +
       '<div class="small">' + top + '</div>' +
       '<div class="row"><span>Stress ' + pips(m.stress, STRESS_MAX) + '</span><span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span></div>' +
@@ -789,9 +808,9 @@ function initUI() {
           '<div class="small">' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat</div>' +
           '<button data-offer="' + j.id + '">Take the job</button></div>').join('') + '</div>';
     } else if (S.phase === 'downtime') {
-      const set = Object.keys(S.dt).length;
-      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && S.crew.length < 6 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + S.crew.length + ' set) → the city moves</button></span></div>' +
-        '<div class="small">Give each scoundrel one thing to do, using the menus on their cards. Courting a faction is how you buy friends; gathering info makes the next job easier.</div>';
+      const set = Object.keys(S.dt).length, slots = S.crew.length + (spider() ? 1 : 0);
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && hands().length < 5 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ' set) → the city moves</button></span></div>' +
+        '<div class="small">Give each of your people one thing to do, and yourself two, using the menus on the cards. Courting a faction is how you buy friends; gathering info makes the next job easier.</div>';
     }
     $('#phase').innerHTML = html;
   }
@@ -820,16 +839,17 @@ function initUI() {
   });
   document.body.addEventListener('change', e => {
     const t = e.target;
-    if (t.dataset.dt) { const id = +t.dataset.dt; if (t.value) S.dt[id] = { k: t.value, f: t.value === 'court' ? 'watch' : null }; else delete S.dt[id]; render(); }
-    if (t.dataset.dtf) { S.dt[+t.dataset.dtf].f = t.value; }
+    if (t.dataset.dt) { const id = t.dataset.dt; if (t.value) S.dt[id] = { k: t.value, f: t.value === 'court' ? 'watch' : null }; else delete S.dt[id]; render(); }
+    if (t.dataset.dtf) { S.dt[t.dataset.dtf].f = t.value; }
   });
   $('#btnHelp').onclick = () => help();
   $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); } };
 
   function help() {
     openModal('<h3>How it works</h3>' +
+      '<p><b>You are the Spider</b>, the mastermind of a small crew. You don\'t go on jobs. You choose them, send your people, and step in when it counts: a flashback to something you arranged earlier, or taking the fall for someone about to get hurt. Both cost <i>your</i> stress. Crack too often, or die, and the run is over.</p>' +
       '<p>Every place in the city belongs to someone. Five factions (and the Watch) hold the turf, and each one is always scheming to take more. You start with one cellar. <b>Hold ' + TURF_WIN + ' places</b> to rule the city.</p>' +
-      '<p><b>Each cycle:</b> (1) choose a job — an offer from a faction, or one of your own against any place on the map; (2) the heist plays out and you step in at key moments; (3) the city pushes back; (4) downtime — one action per scoundrel; (5) <b>the factions move</b>.</p>' +
+      '<p><b>Each cycle:</b> (1) choose a job — an offer from a faction, or one of your own against any place on the map; (2) the heist plays out and you step in at key moments; (3) the city pushes back; (4) downtime — one action for each of your people, two for you; (5) <b>the factions move</b>.</p>' +
       '<p><b>Play them off.</b> Factions hire you against their enemies. <i>Rob</i> pays coin; <i>Sabotage</i> stalls a faction\'s scheme; <i>Seize</i> takes a place for you; <i>Frame</i> pins a job on another faction so the two of them go to war. Every job raises your standing with the client and lowers it with the victim. Factions at war with you come for your turf — and eventually your lair.</p>' +
       '<p><b>The map:</b> each district has three places, coloured by owner (gold is yours). Arrows and rings show which faction is moving on what. ◆ marks a job offer. 🔥 is local heat.</p>' +
       '<p><b>Rolls</b> follow Blades rules: d6s equal to the action rating, keep the highest. 6 = success, 4–5 = success at a cost, 1–3 = trouble. <b>Stress</b> at 9 means trauma; four traumas and they retire. <b>Harm</b> 4 is death. <b>Heat</b> fills your wanted level — at 4 the Watch cracks down and the run ends.</p>' +
@@ -845,10 +865,11 @@ function initUI() {
       const ed = engagementDice(j, plan);
       openModal('<h3>' + esc(j.name) + '</h3>' +
         '<div class="small">' + DIST[j.district].n + ' · ' + KINDS[LOCS[j.target].kind].n + ' held by ' + fmt(j.victim) + ' (' + STATUS[S.fac[j.victim].status] + ' towards you) · tier ' + j.tier + (j.client ? ' · for ' + fmt(j.client) : ' · on your own account') + '</div>' +
+        '<p class="small"><i>Who do you send? You stay behind and run it.</i></p>' +
         '<p class="small">' + esc(JOBS[j.type].d) + '<br><b>If it works:</b> ' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat. <b>If it fails:</b> ' + esc(fname(j.victim)) + ' −1' + (j.client ? ', ' + esc(fname(j.client)) + ' −1' : '') + '.</p>' +
         '<div class="plans">' + Object.entries(PLANS).map(([k, p]) => '<button data-p="' + k + '" class="' + (k === plan ? 'on' : '') + '" title="' + p.hint + '">' + p.n + '</button>').join('') + '</div>' +
         '<div class="small">' + PLANS[plan].hint + ' · ' + Math.min(4, 2 + j.tier) + ' obstacles' + (S.intel ? ' · your intel says they\'re weak to ' + PLANS[j.weak].n : ' · gather intel in downtime to learn their weakness') + '</div>' +
-        '<div class="pick">' + S.crew.map(m => {
+        '<div class="pick">' + hands().map(m => {
           const ok = m.harm < 3;
           const best = acts.map(a => ({ a, d: diceFor(m, a) })).filter(x => x.d > 0).sort((x, y) => y.d - x.d).slice(0, 3).map(x => cap(x.a) + ' ' + x.d + 'd').join(', ') || 'no useful skills';
           return '<label class="' + (ok ? '' : 'dis') + '"><input type="checkbox" data-c="' + m.id + '" ' + (chosen.has(m.id) ? 'checked' : '') + ' ' + (ok ? '' : 'disabled') + '> <b>' + esc(m.name) + '</b> <span class="pb">' + m.pb + '</span> <span class="small">' + best + ' · stress ' + m.stress + (m.harm ? ' · ' + HARM[m.harm] : '') + '</span></label>';
@@ -878,13 +899,14 @@ function initUI() {
       '<div class="row"><span>Alarm</span>' + clock(H.alarm, H.alarmMax) + '</div>' +
       '<div class="small">Flashbacks left: ' + H.flashbacks + ' · Gear: ' + S.gear + '</div><h2>Obstacles</h2>' +
       H.obstacles.map((o, i) => '<div class="obs ' + (o.done ? 'done' : i === H.cur ? 'cur' : '') + '">' + o.n + '</div>').join('') +
+      (spider() ? '<h2>You</h2><div class="small"><b>' + first(spider()) + '</b> ' + pips(spider().stress, STRESS_MAX) + '</div>' : '') +
       '<h2>Crew</h2>' + H.crew.map(m => '<div class="small"><b>' + first(m) + '</b> ' + pips(m.stress, STRESS_MAX) + ' <span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span>' + (m.out ? ' <span class="trauma">out</span>' : '') + '</div>').join('');
     const hl = $('#hlog'); hl.innerHTML = H.lines.map(l => '<div class="' + (l.cls || '') + '">' + l.t + '</div>').join(''); hl.scrollTop = hl.scrollHeight;
   };
   async function startHeist(j, plan, ids) {
     fast = false;
     openModal('<h3>' + esc(j.name) + '</h3><div class="heist"><div id="hside"></div><div><div id="hlog"></div><div id="prompt"></div>' +
-      '<div class="row" style="margin-top:8px"><span><button id="abort">Abort the job</button> <button id="fast">Fast</button></span></div></div></div>');
+      '<div class="row" style="margin-top:8px"><span><button id="abort">Call it off</button> <button id="fast">Fast</button></span></div></div></div>');
     $('#abort').onclick = () => { if (H) { H.aborted = true; if (chooseResolve) chooseResolve('accept'); } };
     $('#fast').onclick = e => { fast = !fast; e.target.classList.toggle('on', fast); };
     const sum = await runHeist(j, plan, ids);
@@ -927,7 +949,7 @@ function initUI() {
     render();
   }
   function showEnd() {
-    const words = { win: 'Eight places answer to you. The factions that are left pay you tribute, and the Watch looks the other way.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.', lair: 'Your lair falls. Without it, the crew scatters to the winds.' };
+    const words = { spider: 'You are finished: dead, broken or gone. Without the Spider at its centre, the web comes apart.', win: 'Eight places answer to you. The factions that are left pay you tribute, and the Watch looks the other way.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.', lair: 'Your lair falls. Without it, the crew scatters to the winds.' };
     const hist = loadHistory();
     openModal('<h3>' + (S.over === 'win' ? 'Victory' : 'The end of the crew') + '</h3><p>' + words[S.over] + '</p>' +
       '<p>' + S.cycle + ' cycles · ' + S.scoresDone + ' jobs · ' + turf() + ' places held · ' + S.rep + ' rep</p>' +
@@ -943,4 +965,4 @@ function initUI() {
   render(); renderLog();
 }
 
-if (typeof module !== 'undefined') module.exports = { get S() { return S; }, newRun, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { get S() { return S; }, spider, hands, newRun, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
