@@ -261,7 +261,14 @@ const GEO = (() => {
     const c = [p[0] + (dx / d) * (r + 70), p[1] + (dy / d) * (r + 70)], ir = mulberry(300 + n);
     return { c, light: n === 0, p: Array.from({ length: 14 }, (_, j) => { const t = (j / 14) * Math.PI * 2, rr = r * (0.75 + ir() * 0.4); return [c[0] + Math.cos(t) * rr, c[1] + Math.sin(t) * rr * 0.8]; }) };
   });
-  return { pos, coast, cells, info, bridges, waters, course, islets };
+  const riverPts = [];
+  for (let i = 0; i < course.length - 1; i++) {
+    const p0 = course[Math.max(0, i - 1)], p1 = course[i], p2 = course[i + 1], p3 = course[Math.min(course.length - 1, i + 2)];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6], c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    for (let t = 0; t < 1; t += 1 / 12) { const u = 1 - t; riverPts.push([u * u * u * p1[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p2[0], u * u * u * p1[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p2[1]]); }
+  }
+  if (course.length) riverPts.push(course[course.length - 1]);
+  return { pos, coast, cells, info, bridges, waters, course, islets, riverPts };
 })();
 const placePos = id => { const [d, i] = id.split('.'); return GEO.info[d].places[+i]; };
 const STATUS = { '-3': 'At war', '-2': 'Hostile', '-1': 'Wary', '0': 'Neutral', '1': 'Helpful', '2': 'Friendly', '3': 'Allied' };
@@ -282,6 +289,7 @@ const DT = {
   lielow:  { n: 'Lie low',          d: '−3 heat' },
   hustle:  { n: 'Work the streets', a: ['consort', 'sway', 'finesse'], d: '+1–3 coin' },
   court:   { n: 'Court a faction',  a: ['consort', 'sway', 'command'], d: 'raise your standing with them (the Watch: lowers heat)' },
+  recruit: { n: 'Recruit',          a: ['consort', 'sway', 'command'], d: 'find someone new: ticks the recruiting clock (6: 3, 4–5: 2, 1–3: 1); at 6/6 they join' },
   defend:  { n: 'Defend a place',   a: ['skirmish', 'command', 'hunt'], d: 'push back a faction (or the Watch) moving on one of your places (6: −2, 4–5: −1, 1–3: nothing and 2 stress)' },
 };
 // your places that some faction is moving on: [{ loc, f, g }]
@@ -354,7 +362,7 @@ const attr = (m, name) => ATTR[name].filter(a => m.actions[a] > 0).length;
 function newRun() {
   S = { cycle: 1, phase: 'jobs', coin: 4, gear: 1, intel: 0, rep: 0, heat: 0, wanted: 0,
     crew: [], loc: {}, dheat: {}, fac: {}, rel: {}, offers: [], dt: {}, log: [], fallen: [], report: [], flash: [],
-    nextId: 1, over: null, scoresDone: 0, inHeist: false };
+    nextId: 1, over: null, scoresDone: 0, inHeist: false, recruitClock: 0 };
   Object.values(LOCS).forEach(L => (S.loc[L.id] = { owner: L.owner0 }));
   Object.keys(DIST).forEach(d => (S.dheat[d] = 0));
   Object.keys(FACTIONS).forEach(f => (S.fac[f] = { status: 0, goal: null, stalled: false }));
@@ -654,7 +662,8 @@ function entanglement() {
 }
 
 // ---- downtime
-const ONCE = ['hustle', 'acquire', 'info', 'lielow'];
+const ONCE = ['hustle', 'acquire', 'info', 'lielow', 'recruit'];
+const RECRUIT_MAX = 6;
 // is activity k (for faction f) already claimed by another downtime slot this cycle?
 function dtTaken(k, f, exceptKey) {
   if (!ONCE.includes(k) && k !== 'court' && k !== 'defend') return false;
@@ -666,6 +675,7 @@ function dtOK(m, k) {
   if (k === 'recover' && (m.harm === 0 || (!has('infirmary') && S.coin < 1))) return false;
   if (k === 'vice' && m.stress === 0) return false;
   if (k === 'defend' && (m.isYou || !threats().length)) return false;
+  if (k === 'recruit' && hands().length >= 5) return false;
   return true;
 }
 function runDowntime() {
@@ -696,6 +706,16 @@ function runDowntime() {
       case 'info': { const g = R.best === 6 ? 2 : 1; S.intel = Math.min(3, S.intel + g); lines.push(m.name + ' gathers information' + res + ': +' + g + ' intel.'); break; }
       case 'lielow': addHeat(-3); lines.push(m.name + ' keeps the crew\'s heads down: −3 heat.'); break;
       case 'hustle': { const c = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1; S.coin += c; lines.push(m.name + ' works the streets' + res + ': +' + c + ' coin.'); break; }
+      case 'recruit': {
+        const t = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1;
+        S.recruitClock = Math.min(RECRUIT_MAX, (S.recruitClock || 0) + t);
+        if (S.recruitClock >= RECRUIT_MAX && hands().length < 5) {
+          S.recruitClock = 0;
+          const n = makeMember(); S.crew.push(n);
+          lines.push(m.name + ' asks around' + res + ' and finds ' + n.name + ', a ' + n.pb + ', who joins the crew.');
+        } else lines.push(m.name + ' asks around' + res + ': recruiting ' + S.recruitClock + '/' + RECRUIT_MAX + '.');
+        break;
+      }
       case 'defend': {
         const t = threats().find(x => x.loc === plan.f); if (!t) break;
         const d = R.best === 6 ? 2 : R.best >= 4 ? 1 : 0;
@@ -720,10 +740,7 @@ function runDowntime() {
   lines.forEach(l => log(l));
   return lines;
 }
-function recruit() {
-  if (S.coin < 2 || hands().length >= 5) return null;
-  S.coin -= 2; const n = makeMember(); S.crew.push(n); log(n.name + ', a ' + n.pb + ', joins the crew.'); return n;
-}
+
 
 // ---- the start of each cycle: income, upkeep, heat cools, new offers
 function newCycle() {
@@ -947,7 +964,7 @@ function initUI() {
       m.traumas.map(t => ' · <span class="trauma" title="' + TRAUMAS[t] + '">' + t + '</span>').join('') + '</div>' + dt + '</div>';
   }
   function renderCrew() {
-    $('#crew').innerHTML = S.crew.map(memberHTML).join('') +
+    $('#crew').innerHTML = (hands().length < 5 ? clockLine(S.recruitClock || 0, RECRUIT_MAX, '#141414', '<b>Recruiting</b><br><span class="small">' + (S.phase === 'downtime' ? 'Put someone on <i>Recruit</i> to fill it; at ' + RECRUIT_MAX + ' someone new joins.' : 'Fill it with the <i>Recruit</i> downtime action.') + '</span>', 'mine recruit') : '<div class="small">The crew is full.</div>') + S.crew.map(memberHTML).join('') +
       (S.fallen.length ? '<div class="small">Gone: ' + S.fallen.map(f => esc(f.name) + ' (' + f.why.replace('is ', '').replace('has had enough and leaves the life', 'retired') + ')').join(', ') + '</div>' : '');
   }
 
@@ -996,6 +1013,11 @@ function initUI() {
     const avenues = I.avenues.map(d => { const r = (d * Math.PI) / 180; return [Math.cos(r), Math.sin(r)]; });
     const nearAvenue = (p, pad) => avenues.some(([dx, dy]) => Math.abs((p[0] - I.c[0]) * dy - (p[1] - I.c[1]) * dx) < 9 + pad);
     const edgeDist = p => { let m = 1e9; for (let i = 0; i < cell.length; i++) { const A = cell[i], B = cell[(i + 1) % cell.length], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - A[0] - t * dx, p[1] - A[1] - t * dy)); } return m; };
+    const rp = GEO.riverPts;
+    const riverDist = p => { let m = 1e9; for (let i = 0; i < rp.length - 1; i++) { const A = rp[i], B = rp[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - A[0] - t * dx, p[1] - A[1] - t * dy)); } return m; };
+    const dry = (p, pad) => inside(p, cell) && edgeDist(p) >= pad && riverDist(p) >= 36 + pad;
+    // every corner of the footprint and the roof (and the tip of a spire) on dry land in this district
+    const fits = b => { const F = corners(b), top = b.h + (b.spire ? Math.max(b.w, b.d) * 1.6 : 0) + (b.chimney ? 40 : 0); return F.every(p => dry(p, 5) && dry([p[0], p[1] - top], 5)); };
     const open = [];                               // open ground: plazas, gardens, fields, yards
     pins.forEach(p => open.push([p[0], p[1], 30]));
     open.push([lbl[0], lbl[1] - 8, 0, 120, 26]);   // a box around the district name
@@ -1004,7 +1026,7 @@ function initUI() {
     const isOpen = c => sq(c) || open.some(o => o[2] && Math.hypot(c[0] - o[0], c[1] - o[1]) < o[2]);
     // landmark spaces first
     const spot = (dx, dy) => [I.c[0] + u[0] * dx + v[0] * dy, I.c[1] + u[1] * dx + v[1] * dy];
-    const freeSpot = () => { for (let t = 0; t < 40; t++) { const p = spot(R(-150, 150), R(-110, 110)); if (inside(p, cell) && edgeDist(p) > 50 && !isOpen(p) && !nearAvenue(p, 30)) return p; } return null; };
+    const freeSpot = () => { for (let t = 0; t < 40; t++) { const p = spot(R(-150, 150), R(-110, 110)); if (dry(p, 50) && !isOpen(p) && !nearAvenue(p, 30)) return p; } return null; };
     if (st.plaza) { const p = freeSpot(); if (p) { open.push([p[0], p[1], 52]); extras.push('<circle class="plaza" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="46"/>' + prism(p, 6, 6, 46, 0, 'obelisk')); } }
     if (st.graves) { const p = freeSpot(); if (p) { open.push([p[0], p[1], 58]); let g = '<circle class="garden" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="52"/>'; for (let t = 0; t < 34; t++) { const q = [p[0] + R(-40, 40), p[1] + R(-40, 40)]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 44) g += '<path class="grave" d="M' + f1(q[0]) + ' ' + f1(q[1] - 7) + 'v9M' + f1(q[0] - 3) + ' ' + f1(q[1] - 4) + 'h6"/>'; } extras.push(g); } }
     if (st.slag) for (let n = 0; n < 3; n++) { const p = freeSpot(); if (!p) break; open.push([p[0], p[1], 40]); extras.push('<path class="slag" d="M' + f1(p[0] - 36) + ' ' + f1(p[1] + 12) + ' Q' + f1(p[0]) + ' ' + f1(p[1] - 34) + ' ' + f1(p[0] + 36) + ' ' + f1(p[1] + 12) + 'Z"/>'); }
@@ -1016,10 +1038,13 @@ function initUI() {
       if (rnd() > st.fill) continue;
       const c = spot(i * sx + R(-2, 2), j * sy + R(-2, 2));
       if (!inside(c, cell) || edgeDist(c) < 14 || isOpen(c) || nearAvenue(c, Math.max(st.w[1], st.d[1]) / 2)) continue;
-      blds.push({ c, w: R(...st.w), d: R(...st.d), h: R(...st.h), rot: st.crooked ? R(-0.12, 0.12) : 0, spire: rnd() < (st.spire || 0), chimney: rnd() < (st.chimney || 0) });
-      if (st.crates && rnd() < st.crates) { const q = [c[0] + v[0] * (sy / 2), c[1] + v[1] * (sy / 2)]; if (!isOpen(q)) blds.push({ c: q, w: 6, d: 6, h: 5, crate: true }); }
+      const b = { c, w: R(...st.w), d: R(...st.d), h: R(...st.h), rot: st.crooked ? R(-0.12, 0.12) : 0, spire: rnd() < (st.spire || 0), chimney: rnd() < (st.chimney || 0) };
+      // too tall for the spot? try it lower and plainer before giving up
+      if (!fits(b)) { b.spire = false; b.chimney = false; b.h = st.h[0]; if (!fits(b)) continue; }
+      blds.push(b);
+      if (st.crates && rnd() < st.crates) { const q = [c[0] + v[0] * (sy / 2), c[1] + v[1] * (sy / 2)]; const cr = { c: q, w: 6, d: 6, h: 5, crate: true }; if (!isOpen(q) && fits(cr)) blds.push(cr); }
     }
-    if (st.reeds) for (let t = 0; t < 260; t++) { const p = spot(R(-260, 260), R(-200, 200)); if (inside(p, cell) && !isOpen(p) && edgeDist(p) > 8) extras.push('<path class="reed" d="M' + f1(p[0]) + ' ' + f1(p[1]) + 'l-2 -9M' + f1(p[0] + 3) + ' ' + f1(p[1]) + 'l1 -11M' + f1(p[0] + 6) + ' ' + f1(p[1]) + 'l3 -8"/>'); }
+    if (st.reeds) for (let t = 0; t < 260; t++) { const p = spot(R(-260, 260), R(-200, 200)); if (dry(p, 8) && !isOpen(p)) extras.push('<path class="reed" d="M' + f1(p[0]) + ' ' + f1(p[1]) + 'l-2 -9M' + f1(p[0] + 3) + ' ' + f1(p[1]) + 'l1 -11M' + f1(p[0] + 6) + ' ' + f1(p[1]) + 'l3 -8"/>'); }
     if (st.reeds) for (let t = 0; t < 4; t++) { const p = freeSpot(); if (!p) break; const c = [[-40, -22], [40, -22], [40, 22], [-40, 22]].map(([x, y]) => [p[0] + u[0] * x + v[0] * y, p[1] + u[1] * x + v[1] * y]); let f = '<path class="field" d="' + P(c) + '"/>'; for (let r = -16; r <= 16; r += 8) { const A = [p[0] + u[0] * -38 + v[0] * r, p[1] + u[1] * -38 + v[1] * r], B = [p[0] + u[0] * 38 + v[0] * r, p[1] + u[1] * 38 + v[1] * r]; f += '<path class="furrow" d="M' + f1(A[0]) + ' ' + f1(A[1]) + 'L' + f1(B[0]) + ' ' + f1(B[1]) + '"/>'; } extras.unshift(f); }
     // draw back to front
     blds.sort((A, B) => A.c[1] - B.c[1]);
@@ -1029,8 +1054,8 @@ function initUI() {
     flush();
     // lamps strung over the streets
     let lamps = '';
-    if (st.lamps) for (let t = 0; t < 70; t++) { const p = spot(R(-260, 260), R(-200, 200)); if (inside(p, cell) && edgeDist(p) > 10 && nearAvenue(p, 2)) lamps += '<circle class="lamp" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="2.6"/>'; }
-    if (st.stalls) for (let t = 0; t < 26; t++) { const p = spot(R(-200, 200), R(-160, 160)); if (inside(p, cell) && edgeDist(p) > 12 && nearAvenue(p, 0) && !isOpen(p)) out += prism(p, 7, 5, 4, 0, 'stall'); }
+    if (st.lamps) for (let t = 0; t < 70; t++) { const p = spot(R(-260, 260), R(-200, 200)); if (dry(p, 10) && nearAvenue(p, 2)) lamps += '<circle class="lamp" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="2.6"/>'; }
+    if (st.stalls) for (let t = 0; t < 26; t++) { const p = spot(R(-200, 200), R(-160, 160)); if (dry(p, 12) && nearAvenue(p, 0) && !isOpen(p)) out += prism(p, 7, 5, 4, 0, 'stall'); }
     return extras.join('') + out + lamps;
 
     function corners(b) {
@@ -1094,11 +1119,12 @@ function initUI() {
         const p0 = c[Math.max(0, i - 1)], p1 = c[i], p2 = c[i + 1], p3 = c[Math.min(c.length - 1, i + 2)];
         d += ' C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) + ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
       }
-      s += '<path class="river-bank" d="' + d + '"/><path class="river-water" d="' + d + '"/><path class="river-current" d="' + d + '"/><path class="river-water inner" d="' + d + '"/>';
+      s += '<path class="river-bank" d="' + d + '"/><path class="river-water" d="' + d + '"/><path class="river-current" d="' + d + '"/><path class="river-water inner" id="riverpath" d="' + d + '"/>' +
+        ['24%', '68%'].map(o => '<text class="water-label river-label"><textPath href="#riverpath" startOffset="' + o + '" text-anchor="middle" dominant-baseline="central">T H E   G R E Y   R I V E R</textPath></text>').join('');
     }
     s += GEO.bridges.filter(b => b.ok).map(b => '<rect class="bridge" x="' + (b.m[0] - b.len / 2) + '" y="' + (b.m[1] - 7) + '" width="' + b.len + '" height="14" transform="rotate(' + b.ang + ' ' + b.m[0] + ' ' + b.m[1] + ')"/>').join('');
     const between = (a, b, label) => { const A = GEO.pos[a], B = GEO.pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; let ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; return '<text class="water-label" text-anchor="middle" transform="translate(' + m[0] + ' ' + (m[1] + 9) + ') rotate(' + ang + ')">' + label + '</text>'; };
-    s += between('spires', 'gildmoor', 'T H E   L A G O O N') + between('magistry', 'cinderhill', 'T H E   G R E Y   R I V E R') + between('rooksend', 'tallowrow', 'T H E   G R E Y   R I V E R') + between('cinderhill', 'gallowgate', 'G A L L O W   C U T');
+    s += between('spires', 'gildmoor', 'T H E   L A G O O N') + between('cinderhill', 'gallowgate', 'G A L L O W   C U T');
     // boats on the river and in the lagoon
     const brng = mulberry(77);
     [['magistry', 'cinderhill', 0.3], ['rooksend', 'tallowrow', -0.35], ['lanternside', 'fenmarch', 0.2], ['hollowmere', 'gutterlights', -0.2], ['saltquay', 'spires', 0.35], ['gildmoor', 'spires', -0.3], ['magistry', 'gutterlights', 0.4]].forEach(([a, b, t]) => {
@@ -1306,7 +1332,7 @@ function initUI() {
       html = '<div class="row"><b>Cycle ' + S.cycle + ': the city moves</b><span class="small">Each faction pushes its scheme.</span></div>';
     } else if (S.phase === 'downtime') {
       const set = Object.keys(S.dt).length, slots = S.crew.length + (spider() ? 1 : 0);
-      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="recruit" ' + (S.coin >= 2 && hands().length < 5 ? '' : 'disabled') + '>Recruit (2 coin)</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
         '<div class="small">Pick an action on each crew card (you get two). Court factions to buy friends; gather info to make the next job easier.</div>';
     }
     $('#phase').innerHTML = html;
@@ -1317,7 +1343,7 @@ function initUI() {
 
   // ---------- input
   document.body.addEventListener('click', e => {
-    const t = e.target.closest('[data-loc],[data-dist],[data-tab],[data-job],[data-offer],[data-goto],#skipJob,#endDT,#recruit,#showEnd');
+    const t = e.target.closest('[data-loc],[data-dist],[data-tab],[data-job],[data-offer],[data-goto],#skipJob,#endDT,#showEnd');
     if (!t || !modal.classList.contains('hidden')) return;
     if (e.target.closest('#mapsvg') && $('#mapsvg').dataset.justDragged) return;
     if (t.dataset.offer) { const j = S.offers.find(o => o.id === +t.dataset.offer); if (j) openPlan(j); return; }
@@ -1331,7 +1357,6 @@ function initUI() {
     else if (t.dataset.goto) { focus = LOCS[t.dataset.goto].d; tab = 'place'; zoomTo(focus); }
     else if (t.dataset.tab) { tab = t.dataset.tab; if (tab === 'factions') coach.on('factions'); }
     else if (t.id === 'skipJob') { S.phase = 'downtime'; showEntanglement('You keep your heads down this cycle.'); return; }
-    else if (t.id === 'recruit') recruit();
     else if (t.id === 'endDT') { endDowntime(); return; }
     else if (t.id === 'showEnd') { showEnd(); return; }
     render();
@@ -1646,4 +1671,4 @@ function initUI() {
   coach.maybeStart();
 }
 
-if (typeof module !== 'undefined') module.exports = { get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };

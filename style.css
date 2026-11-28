@@ -302,15 +302,15 @@ body.coach-docked #modalBox{max-height:100%}
 .flav{font-style:italic;margin:4px 0 6px;font-size:15px;color:#2e2d2a}
 
 /* water inside the city */
-#mapsvg .inwater{fill:#2b2b2b;stroke:#6f6b63;stroke-width:2;stroke-linejoin:round}
+#mapsvg .inwater{fill:#2b2b2b;stroke:#2b2b2b;stroke-width:1;stroke-linejoin:round}
 #mapsvg .inwater.river{fill:#262626}
 #mapsvg .boat path{fill:#d8d4cb;stroke:#141414;stroke-width:1.5}
 #mapsvg .boat path.wake{fill:none;stroke:#8d8a84;stroke-width:1.2}
 #mapsvg .water-label{fill:#a3a09a}
 
-#mapsvg .embank{fill:#d9d5cc;stroke:#8f8b82;stroke-width:1.5}
+#mapsvg .embank{fill:#d9d5cc;stroke:#d9d5cc;stroke-width:1}
 #mapsvg .ripples{fill:url(#water);opacity:.9;pointer-events:none}
-#mapsvg .river-bank{fill:none;stroke:#8f8b82;stroke-width:68;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#mapsvg .river-bank{fill:none;stroke:#262626;stroke-width:64;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #mapsvg .river-water{fill:none;stroke:#262626;stroke-width:62;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 #mapsvg .river-current{fill:none;stroke:#555;stroke-width:40;stroke-dasharray:22 30;stroke-linecap:butt;pointer-events:none}
 #mapsvg .river-water.inner{stroke-width:37}
@@ -320,3 +320,5 @@ body.coach-docked #modalBox{max-height:100%}
 #mapsvg .lighthouse .lh-band{stroke:#141414;stroke-width:4}
 #mapsvg .lighthouse .lh-top{fill:#141414}
 #mapsvg .lighthouse .lh-beam{fill:#f6f4ef;opacity:.25}
+#mapsvg .river-label{font-size:24px;fill:#9c9993;stroke:none;letter-spacing:1px}
+.cline.recruit{margin:0 0 8px}

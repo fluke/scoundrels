@@ -40,9 +40,9 @@ async function oneRun() {
     if (s.heat>=3) wants.push({k:'lielow'});
     if (SMART) { const enemy = G.players().filter(f=>s.fac[f].status<=-2).sort((a,b)=>s.fac[a].status-s.fac[b].status)[0]; if (enemy) wants.push({k:'court',f:enemy}); }
     if (s.heat>=4 || s.wanted>=2) wants.push({k:'court',f:'watch'});
+    if (G.hands().length < (SMART ? 5 : 4)) wants.push({k:'recruit'});
     wants.push({k:'info'},{k:'hustle'},{k:'acquire'},{k:'court',f:pick(G.players())},{k:'train'});
     for (const w of wants) { const i = free.findIndex(sl => G.dtOK(sl[0], w.k)); if (i < 0) continue; const [m, key] = free.splice(i, 1)[0]; s.dt[key] = w; }
-    if (s.coin>=4 && G.hands().length<(SMART?5:4)) G.recruit();
     G.runDowntime(); if (s.over) break;
     G.factionTurn(); if (s.over) break;
     G.newCycle();

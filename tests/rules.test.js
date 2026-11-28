@@ -112,6 +112,22 @@ test('money-making downtime happens once per cycle, however many people you put 
   assert.equal(S.coin, 3);
 });
 
+test('recruiting is a 6-clock filled in downtime; someone joins when it fills', () => {
+  const S = fresh();
+  const m = G.hands()[0], before = S.crew.length;
+  S.dt = { [m.id]: { k: 'recruit' } };
+  withDice(5, () => G.runDowntime());
+  assert.equal(S.recruitClock, 2);
+  S.dt = { [m.id]: { k: 'recruit' } };
+  withDice(6, () => G.runDowntime());
+  assert.equal(S.recruitClock, 5);
+  assert.equal(S.crew.length, before);
+  S.dt = { [m.id]: { k: 'recruit' } };
+  withDice(2, () => G.runDowntime());
+  assert.equal(S.crew.length, before + 1, 'someone joins at 6/6');
+  assert.equal(S.recruitClock, 0);
+});
+
 test('crew back from a job can only rest', () => {
   fresh();
   const m = G.hands()[0];
