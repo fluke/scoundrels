@@ -518,7 +518,9 @@ function portrait(m, size) {
   const L = looks(m), coat = (CLASS_COLORS[m.pb] || CLASS_COLORS.Cutter)[L.coat], skin = SKINS[L.skin], hair = HAIRS[L.hair];
   const P = (pts, fill, extra) => '<polygon points="' + pts + '" fill="' + fill + '"' + (extra || '') + '/>';
   const lit = c => shade(c, 0.18), dark = c => shade(c, -0.28);
-  let s = '<rect width="100" height="100" fill="' + shade(coat, -0.62) + '"/>' + P('0,100 0,62 100,40 100,100', shade(coat, -0.5));
+  // the background keeps the class colour; the figure goes grey
+  const bg = '<rect width="100" height="100" fill="' + shade(coat, -0.25) + '"/>' + P('0,100 0,62 100,40 100,100', shade(coat, -0.45)) + '<circle cx="38" cy="34" r="34" fill="' + shade(coat, 0.12) + '" opacity=".55"/>';
+  let s = '';
   // shoulders and collar
   s += P('12,100 22,76 50,69 50,100', lit(coat)) + P('50,69 78,76 88,100 50,100', dark(coat)) + P('22,76 12,100 18,100 26,80', shade(coat, 0.32));
   // neck
@@ -546,8 +548,17 @@ function portrait(m, size) {
   if (m.pb === 'Slide') s += P('38,24 39,5 50,4 50,24', '#1f1f1f') + P('50,4 61,5 62,24 50,24', '#141414') + P('38,20 62,20 62,23 38,23', band) + P('30,24 70,24 67,27 33,27', '#141414') + P('46,74 50,70 54,74 50,82', '#efece4');
   if (m.pb === 'Spider') s += P('30,78 38,58 46,70', shade(coat, 0.15)) + P('70,78 62,58 54,70', shade(coat, -0.2)) + '<g fill="none" stroke="#c9a24a" stroke-width="1.3"><circle cx="44" cy="38.5" r="4"/><circle cx="56" cy="38.5" r="4"/><path d="M48 38.5h4M58 92 q-8 -10 -16 0"/></g>';
   // hurt: a bandage
-  if (m.harm >= 1 && m.harm < 4) s += P('35,33 65,27 66,31 36,37', '#efece4') + (m.harm >= 2 ? '<circle cx="58" cy="30" r="1.8" fill="#b8432a"/>' : '');
-  return '<svg class="portrait" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" aria-hidden="true">' + s + '</svg>';
+  if (m.harm >= 1 && m.harm < 4) s += P('35,33 65,27 66,31 36,37', '#efece4') + (m.harm >= 2 ? '<circle cx="58" cy="30" r="1.8" fill="#9e1b10"/>' : '');
+  // ink: outlines, hatching in the shade, a few scratches
+  const ink = 'fill="none" stroke="#0d0d0d" stroke-linejoin="round"';
+  s += '<polygon points="50,21 61,25 66,36 64,50 57,59 50,61 43,59 36,50 34,36 39,25" ' + ink + ' stroke-width="1.4"/>' +
+    '<polyline points="12,100 22,76 50,69 78,76 88,100" ' + ink + ' stroke-width="1.6"/>' +
+    P('50,21 61,25 66,36 64,50 57,59 50,61', 'url(#phatch)') + P('50,69 78,76 88,100 50,100', 'url(#phatch)') + P('57,56 57,70 50,72 50,56', 'url(#phatch)');
+  const r = mulberry(m.id * 31 + 7);
+  for (let i = 0; i < 5; i++) { const x = r() * 100, y = r() * 100; s += '<path d="M' + x.toFixed(1) + ' ' + y.toFixed(1) + 'l' + (r() * 10 - 5).toFixed(1) + ' ' + (r() * 6 - 3).toFixed(1) + '" stroke="#e9e6df" stroke-width=".5" opacity=".35"/>'; }
+  // greyscale with a little extra contrast; only blood keeps its colour
+  s = s.replace(/#([0-9a-f]{6})/gi, (h, x) => { if (x.toLowerCase() === '9e1b10') return h; const n = parseInt(x, 16), l = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255), v = Math.max(0, Math.min(255, Math.round((l - 118) * 1.15 + 132))); return '#' + v.toString(16).padStart(2, '0').repeat(3); });
+  return '<svg class="portrait" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" aria-hidden="true"><g filter="url(#pgrit)">' + bg + s + '<rect width="100" height="100" fill="url(#pvig)"/></g></svg>';
 }
 const freePlaybooks = () => Object.keys(PLAYBOOKS).filter(p => p !== 'Spider' && !S.crew.some(m => m.pb === p));
 function makeMember(pb, candidate) {
@@ -1165,6 +1176,12 @@ const ui = { wait: () => Promise.resolve(), choose: async (q, o) => o[0].k, heis
 if (typeof document !== 'undefined') initUI();
 
 function initUI() {
+  document.body.insertAdjacentHTML('afterbegin', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
+    '<filter id="pgrit" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="7" result="n"/><feColorMatrix in="n" type="saturate" values="0" result="g"/>' +
+    '<feComponentTransfer in="g" result="c"><feFuncR type="linear" slope=".55" intercept=".62"/><feFuncG type="linear" slope=".55" intercept=".62"/><feFuncB type="linear" slope=".55" intercept=".62"/></feComponentTransfer>' +
+    '<feBlend in="SourceGraphic" in2="c" mode="multiply" result="b"/><feComposite in="b" in2="SourceGraphic" operator="in"/></filter>' +
+    '<pattern id="phatch" width="2.6" height="2.6" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width=".8" height="2.6" fill="#000" opacity=".45"/></pattern>' +
+    '<radialGradient id="pvig" cx="45%" cy="40%" r="70%"><stop offset="55%" stop-color="#000" stop-opacity="0"/><stop offset="100%" stop-color="#000" stop-opacity=".7"/></radialGradient></defs></svg>');
   const $ = sel => document.querySelector(sel);
   let focus = 'rooksend', tab = 'jobs', fast = false, skip = false;
   const modal = $('#modal'), box = $('#modalBox');
