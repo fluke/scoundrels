@@ -137,11 +137,14 @@ const near = d => ROADS.filter(r => r.includes(d)).map(r => (r[0] === d ? r[1] :
 // with wider water for the river, the lagoon and the harbour. Positions come from DIST.
 const WORLD = { w: 2000, h: 1460 };
 const WATER = { // half-width of the water between two districts, where it's more than a canal
-  'gildmoor|spires': 46, 'saltquay|spires': 30,                       // the lagoon
-  'gallowgate|tallowrow': 34, 'cinderhill|gallowgate': 34, 'fenmarch|gallowgate': 22, // the river
-  'fenmarch|lanternside': 26, 'lanternside|rooksend': 18,             // the west channel
-  'gutterlights|hollowmere': 22, 'cinderhill|gutterlights': 16,
+  'gildmoor|spires': 62, 'saltquay|spires': 56, 'lanternside|spires': 56, 'rooksend|spires': 56, // the lagoon: the Spires stand on an island
+  'cinderhill|gallowgate': 20, 'gallowgate|tallowrow': 16,            // the Gallow Cut
+  'lanternside|rooksend': 16, 'cinderhill|gutterlights': 14,
 };
+// the Grey River runs between the northern and southern districts, coast to coast
+const NORTH_BANK = ['spires', 'saltquay', 'gildmoor', 'hollowmere', 'magistry', 'rooksend', 'lanternside'];
+const SOUTH_BANK = ['gutterlights', 'tallowrow', 'cinderhill', 'fenmarch', 'gallowgate'];
+NORTH_BANK.forEach(a => SOUTH_BANK.forEach(b => (WATER[[a, b].sort().join('|')] = 38)));
 const CANAL = 9;
 function mulberry(seed) { return () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const [x1, y1] = p[i], [x2, y2] = p[(i + 1) % p.length]; a += x1 * y2 - x2 * y1; } return a / 2; }
@@ -189,7 +192,7 @@ const GEO = (() => {
     const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
     for (let j = 0; j < n; j++) {
       const t = j / n; s += len / n;
-      const w = 22 * Math.sin(s / 90 + ph[0]) + 12 * Math.sin(s / 37 + ph[1]) + 6 * Math.sin(s / 13 + ph[2]) - 8;
+      const w = 78 * Math.sin(s / 300 + ph[0]) + 30 * Math.sin(s / 105 + ph[1]) + 10 * Math.sin(s / 31 + ph[2]) + 4 * Math.sin(s / 11) - 14;
       coast.push([a[0] + (b[0] - a[0]) * t + nx * w, a[1] + (b[1] - a[1]) * t + ny * w]);
     }
   }
@@ -206,6 +209,16 @@ const GEO = (() => {
       poly = clipHalf(poly, m, n);
     }
     cells[k] = poly;
+  }
+  // the water: for every pair of districts with water between them, the strip along their shared border
+  const region = {};
+  for (const k of keys) { let poly = coast; for (const o of keys) { if (o === k) continue; const a = pos[k], b = pos[o], d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; poly = clipHalf(poly, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], n); } region[k] = poly; }
+  const waters = [];
+  for (const [pair, w] of Object.entries(WATER)) {
+    const [a, b] = pair.split('|'), A = pos[a], B = pos[b], d = Math.hypot(B[0] - A[0], B[1] - A[1]), n = [(B[0] - A[0]) / d, (B[1] - A[1]) / d], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    const sa = clipHalf(region[a], [m[0] - n[0] * w, m[1] - n[1] * w], [-n[0], -n[1]]), sb = clipHalf(region[b], [m[0] + n[0] * w, m[1] + n[1] * w], n);
+    const river = (NORTH_BANK.includes(a) && SOUTH_BANK.includes(b)) || (NORTH_BANK.includes(b) && SOUTH_BANK.includes(a));
+    [sa, sb].forEach(p => { if (p.length >= 3 && Math.abs(polyArea(p)) > 40) waters.push({ p, pair, river }); });
   }
   // each district gets a street grain, a few avenues, and three places laid out like a legend
   const info = {};
@@ -228,7 +241,27 @@ const GEO = (() => {
     const w = WATER[[a, b].sort().join('|')] || CANAL;
     return { m, ang: (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI, len: 2 * w + 22, ok: inside(m, coast) };
   });
-  return { pos, coast, cells, info, bridges };
+  const byPair = {};
+  waters.filter(w => w.river).forEach(w => { const a = Math.abs(polyArea(w.p)), c = centroid(w.p), e = (byPair[w.pair] = byPair[w.pair] || { a: 0, x: 0, y: 0 }); e.a += a; e.x += c[0] * a; e.y += c[1] * a; });
+  let course = Object.values(byPair).filter(e => e.a > 3000).map(e => [e.x / e.a, e.y / e.a]).sort((p, q) => p[0] - q[0]);
+  if (course.length >= 2) {
+    const ext = (p, q) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + ((p[0] - q[0]) / d) * 320, p[1] + ((p[1] - q[1]) / d) * 320]; };
+    course = [ext(course[0], course[1]), ...course, ext(course[course.length - 1], course[course.length - 2])];
+    // a bend between each pair of points
+    const bent = [course[0]];
+    for (let i = 1; i < course.length; i++) {
+      const a = course[i - 1], b = course[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d, s = (i % 2 ? 1 : -1) * Math.min(16, d * 0.08);
+      bent.push([(a[0] + b[0]) / 2 + nx * s, (a[1] + b[1]) / 2 + ny * s], b);
+    }
+    course = bent;
+  }
+  // a few rocky islets off the coast, one with a lighthouse
+  const islets = [0.06, 0.41, 0.77].map((f, n) => {
+    const i = Math.floor(coast.length * f), p = coast[i], dx = p[0] - cx, dy = p[1] - cy, d = Math.hypot(dx, dy), r = 34 + n * 10;
+    const c = [p[0] + (dx / d) * (r + 70), p[1] + (dy / d) * (r + 70)], ir = mulberry(300 + n);
+    return { c, light: n === 0, p: Array.from({ length: 14 }, (_, j) => { const t = (j / 14) * Math.PI * 2, rr = r * (0.75 + ir() * 0.4); return [c[0] + Math.cos(t) * rr, c[1] + Math.sin(t) * rr * 0.8]; }) };
+  });
+  return { pos, coast, cells, info, bridges, waters, course, islets };
 })();
 const placePos = id => { const [d, i] = id.split('.'); return GEO.info[d].places[+i]; };
 const STATUS = { '-3': 'At war', '-2': 'Hostile', '-1': 'Wary', '0': 'Neutral', '1': 'Helpful', '2': 'Friendly', '3': 'Allied' };
@@ -1041,6 +1074,8 @@ function initUI() {
     defs += '</defs>';
     let s = '<rect x="-2000" y="-2000" width="6000" height="6000" fill="#232323"/><rect x="-2000" y="-2000" width="6000" height="6000" fill="url(#water)"/>';
     s += '<polygon class="shore" points="' + pts(GEO.coast) + '"/>';
+    s += GEO.islets.map(I => '<polygon class="shore islet" points="' + pts(I.p) + '"/>' + (I.light ? '<g class="lighthouse"><path class="lh-wall" d="M' + (I.c[0] - 7) + ' ' + I.c[1] + 'L' + (I.c[0] - 5) + ' ' + (I.c[1] - 46) + 'L' + (I.c[0] + 5) + ' ' + (I.c[1] - 46) + 'L' + (I.c[0] + 7) + ' ' + I.c[1] + 'Z"/><path class="lh-band" d="M' + (I.c[0] - 6.3) + ' ' + (I.c[1] - 16) + 'h12.6M' + (I.c[0] - 5.7) + ' ' + (I.c[1] - 31) + 'h11.4"/><path class="lh-top" d="M' + (I.c[0] - 7) + ' ' + (I.c[1] - 46) + 'h14l-7 -10z"/><circle class="lh-beam" cx="' + I.c[0] + '" cy="' + (I.c[1] - 50) + '" r="14"/></g>' : '<circle class="rock" cx="' + (I.c[0] + 8) + '" cy="' + (I.c[1] - 4) + '" r="6"/><circle class="rock" cx="' + (I.c[0] - 10) + '" cy="' + (I.c[1] + 5) + '" r="4"/>')).join('');
+    s += GEO.waters.map(w => w.river ? '<polygon class="embank" points="' + pts(w.p) + '"/>' : '<polygon class="inwater" points="' + pts(w.p) + '"/><polygon class="ripples" points="' + pts(w.p) + '"/>').join('');
     for (const [k, I] of Object.entries(GEO.info)) {
       const cell = GEO.cells[k];
       s += '<g class="cell" data-dist="' + k + '"><polygon class="quay" points="' + pts(cell) + '"/>' +
@@ -1051,9 +1086,26 @@ function initUI() {
         '<title>' + esc(DIST[k].n + ': ' + FLAVOR[k][1]) + '</title>' +
         '<polygon class="edge" points="' + pts(cell) + '"/></g>';
     }
+    if (GEO.course.length > 2) {
+      const c = GEO.course;
+      // Catmull-Rom through the course, as cubic Béziers
+      let d = 'M' + c[0][0].toFixed(1) + ' ' + c[0][1].toFixed(1);
+      for (let i = 0; i < c.length - 1; i++) {
+        const p0 = c[Math.max(0, i - 1)], p1 = c[i], p2 = c[i + 1], p3 = c[Math.min(c.length - 1, i + 2)];
+        d += ' C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) + ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
+      }
+      s += '<path class="river-bank" d="' + d + '"/><path class="river-water" d="' + d + '"/><path class="river-current" d="' + d + '"/><path class="river-water inner" d="' + d + '"/>';
+    }
     s += GEO.bridges.filter(b => b.ok).map(b => '<rect class="bridge" x="' + (b.m[0] - b.len / 2) + '" y="' + (b.m[1] - 7) + '" width="' + b.len + '" height="14" transform="rotate(' + b.ang + ' ' + b.m[0] + ' ' + b.m[1] + ')"/>').join('');
     const between = (a, b, label) => { const A = GEO.pos[a], B = GEO.pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; let ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; return '<text class="water-label" text-anchor="middle" transform="translate(' + m[0] + ' ' + (m[1] + 9) + ') rotate(' + ang + ')">' + label + '</text>'; };
-    s += between('spires', 'gildmoor', 'T H E   L A G O O N') + between('cinderhill', 'gallowgate', 'T H E   G R E Y   R I V E R') + between('lanternside', 'fenmarch', 'W E S T   C H A N N E L');
+    s += between('spires', 'gildmoor', 'T H E   L A G O O N') + between('magistry', 'cinderhill', 'T H E   G R E Y   R I V E R') + between('rooksend', 'tallowrow', 'T H E   G R E Y   R I V E R') + between('cinderhill', 'gallowgate', 'G A L L O W   C U T');
+    // boats on the river and in the lagoon
+    const brng = mulberry(77);
+    [['magistry', 'cinderhill', 0.3], ['rooksend', 'tallowrow', -0.35], ['lanternside', 'fenmarch', 0.2], ['hollowmere', 'gutterlights', -0.2], ['saltquay', 'spires', 0.35], ['gildmoor', 'spires', -0.3], ['magistry', 'gutterlights', 0.4]].forEach(([a, b, t]) => {
+      const A = GEO.pos[a], B = GEO.pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90;
+      const r = (ang * Math.PI) / 180, off = 90 * t * 2, x = m[0] + Math.cos(r) * off, y = m[1] + Math.sin(r) * off;
+      s += '<g class="boat" transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + (ang + (brng() * 20 - 10)).toFixed(1) + ')"><path d="M-16 0 Q-8 -6 14 -3 L18 0 L14 3 Q-8 6 -16 0Z"/><path class="wake" d="M-20 -2 q-10 -3 -22 -2 M-20 2 q-10 3 -22 2"/></g>';
+    });
     $('#map').innerHTML = '<svg id="mapsvg" preserveAspectRatio="xMidYMid meet">' + defs + '<g id="static">' + s + '</g><g id="dyn"></g></svg>';
     fitCity();
     window.addEventListener('resize', fitCity);
