@@ -141,6 +141,23 @@ test('plans are weighed against the owner and the place, and the owner learns', 
   assert.equal(G.approachNet(J, 'social'), 0);
 });
 
+test('coin over the purse is lost at the end of the cycle; lair upgrades cost coin and rep', () => {
+  const S = fresh();
+  S.coin = 30; S.rep = 0;
+  G.newCycle();
+  assert.equal(S.coin, G.purse());
+  assert.equal(G.buyUpgrade('vault'), false, 'needs rep too');
+  S.rep = 10;
+  assert.equal(G.buyUpgrade('vault'), true);
+  assert.equal(G.purse(), 20);
+  assert.equal(S.coin, 10 - G.UPGRADES.vault.coin);
+});
+
+test('every crew member has a history', () => {
+  fresh();
+  for (const m of G.S.crew) { const b = G.bio(m); assert.ok(b.past && b.from && b.look && b.want); }
+});
+
 test('crew back from a job can only rest', () => {
   fresh();
   const m = G.hands()[0];
