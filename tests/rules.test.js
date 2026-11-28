@@ -230,7 +230,8 @@ test('enough good scores make someone Notorious, once', async () => {
   S.coin = 0;
   const j = G.makeJob('rob', S.offers[0].target, null);
   const assign = G.autoAssign('stealth', [m.id]);
-  await withDice(6, () => G.runHeist(j, 'stealth', assign));
+  const real = Math.random; Math.random = () => 0.99;
+  try { await G.runHeist(j, 'stealth', assign); } finally { Math.random = real; }
   assert.deepEqual(S.promos, [m.id]);
   const k = Object.keys(G.ABILITIES[m.pb])[0];
   assert.equal(G.promote(m.id, k), true);
