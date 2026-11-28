@@ -434,12 +434,18 @@ function pickGoal(f) {
   const v = owner(t);
   return { target: t, victim: v, clock: 0, max: LOCS[t].kind === 'lair' ? 8 : v === 'you' ? 6 : FACTIONS[v].tier >= 3 ? 8 : 6 };
 }
+// the mover's place nearest to a target: where its arrow starts
+function nearestHolding(f, id) {
+  const B = placePos(id);
+  const mine = f === 'watch' ? Object.keys(LOCS).filter(x => LOCS[x].kind === 'watchhouse') : holdings(f).filter(x => x !== id);
+  return mine.sort((a, b) => Math.hypot(placePos(a)[0] - B[0], placePos(a)[1] - B[1]) - Math.hypot(placePos(b)[0] - B[0], placePos(b)[1] - B[1]))[0] || null;
+}
 function factionTurn() {
   const R = []; S.flash = [];
   if (S.siege) {
     const r = roll(3), g = S.siege; g.clock = Math.min(g.max, g.clock + (r.best === 6 ? 3 : r.best >= 4 ? 2 : 1));
-    if (g.clock >= g.max) { R.push({ f: 'watch', loc: g.target, t: 'The Watch breaks down the door of ' + LOCS[g.target].n + '.', bad: true }); S.report = R; endRun('crackdown'); return R; }
-    R.push({ f: 'watch', loc: g.target, t: 'The Watch tightens the siege on ' + LOCS[g.target].n + ': ' + g.clock + '/' + g.max + '.', bad: true });
+    if (g.clock >= g.max) { R.push({ f: 'watch', loc: g.target, from: nearestHolding('watch', g.target), t: 'The Watch breaks down the door of ' + LOCS[g.target].n + '.', bad: true }); S.report = R; S.lastTurn = { cycle: S.cycle, items: R }; endRun('crackdown'); return R; }
+    R.push({ f: 'watch', loc: g.target, from: nearestHolding('watch', g.target), t: 'The Watch tightens the siege on ' + LOCS[g.target].n + ': ' + g.clock + '/' + g.max + '.', bad: true });
   }
   // owners shore up places you're trying to take
   for (const [id, c] of Object.entries(claims())) {
@@ -454,7 +460,7 @@ function factionTurn() {
     const F = S.fac[f];
     if (!F.goal || owner(F.goal.target) !== F.goal.victim) F.goal = pickGoal(f);
     if (!F.goal) continue;
-    const g = F.goal, L = LOCS[g.target];
+    const g = F.goal, L = LOCS[g.target], from = nearestHolding(f, g.target);
     if (F.stalled) { F.stalled = false; R.push({ f, t: cap(fname(f)) + ' are still picking up the pieces after your sabotage.' }); continue; }
     const r = roll(FACTIONS[f].tier);
     let ticks = r.best === 6 ? 3 : r.best >= 4 ? 2 : 1;
@@ -466,16 +472,16 @@ function factionTurn() {
       if (g.victim === 'you') {
         S.stats = S.stats || { seized: 0, lost: 0 }; S.stats.lost++;
         if (!g.retake) setStatus(f, F.status - 1);
-        R.push({ f, loc: g.target, t: cap(fname(f)) + (g.retake ? ' take back ' : ' take ') + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
-        if (L.kind === 'lair') { R.push({ f, t: 'Your lair has fallen.', bad: true }); S.report = R; endRun('lair'); return R; }
+        R.push({ f, loc: g.target, from, t: cap(fname(f)) + (g.retake ? ' take back ' : ' take ') + L.n + ' in ' + DIST[L.d].n + ' from you!', bad: true });
+        if (L.kind === 'lair') { R.push({ f, loc: g.target, t: 'Your lair has fallen.', bad: true }); S.report = R; S.lastTurn = { cycle: S.cycle, items: R }; endRun('lair'); return R; }
       } else {
         setRel(f, g.victim, rel(f, g.victim) - 1);
-        R.push({ f, loc: g.target, t: cap(fname(f)) + ' seize ' + L.n + ' in ' + DIST[L.d].n + ' from ' + fname(g.victim) + '.' });
+        R.push({ f, loc: g.target, from, t: cap(fname(f)) + ' seize ' + L.n + ' in ' + DIST[L.d].n + ' from ' + fname(g.victim) + '.' });
         if (!alive(g.victim)) R.push({ f: g.victim, t: cap(fname(g.victim)) + ' have lost their last holding. They are finished.', bad: true });
       }
       F.goal = pickGoal(f);
     } else {
-      R.push({ f, loc: g.target, t: cap(fname(f)) + ' move on ' + L.n + ' (' + (g.victim === 'you' ? 'yours' : FACTIONS[g.victim].short) + '): ' + g.clock + '/' + g.max + '.', warn: g.victim === 'you' });
+      R.push({ f, loc: g.target, from, t: cap(fname(f)) + ' move on ' + L.n + ' (' + (g.victim === 'you' ? 'yours' : FACTIONS[g.victim].short) + '): ' + g.clock + '/' + g.max + '.', warn: g.victim === 'you' });
     }
   }
   // the city shifts: common enemies draw factions together, old feuds flare
@@ -483,18 +489,19 @@ function factionTurn() {
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
     const a = P[i], b = P[j];
     const common = P.find(c => c !== a && c !== b && rel(a, c) <= -2 && rel(b, c) <= -2);
-    if (common && rel(a, b) < 2 && rnd() < 0.3) { setRel(a, b, rel(a, b) + 1); R.push({ f: a, t: cap(fname(a)) + ' and ' + fname(b) + ' find common cause against ' + fname(common) + '.' }); }
+    if (common && rel(a, b) < 2 && rnd() < 0.3) { setRel(a, b, rel(a, b) + 1); R.push({ f: a, pair: [a, b], t: cap(fname(a)) + ' and ' + fname(b) + ' find common cause against ' + fname(common) + '.' }); }
   }
   if (P.length >= 2 && rnd() < 0.5) {
     const [a, b] = shuffle(P);
     setRel(a, b, rel(a, b) - 1);
-    R.push({ f: a, t: 'A brawl between ' + fname(a) + ' and ' + fname(b) + ' leaves bad blood (' + RELW[rel(a, b)] + ').' });
+    R.push({ f: a, pair: [a, b], t: 'A brawl between ' + fname(a) + ' and ' + fname(b) + ' leaves bad blood (' + RELW[rel(a, b)] + ').' });
   }
   // grudges against you get acted on
   P.filter(f => S.fac[f].status <= -2 && (!S.fac[f].goal || S.fac[f].goal.victim !== 'you')).forEach(f => {
-    const g = pickGoal(f); if (g && g.victim === 'you') { S.fac[f].goal = g; R.push({ f, t: cap(fname(f)) + ' turn their attention to you: they want ' + LOCS[g.target].n + '.', warn: true }); }
+    const g = pickGoal(f); if (g && g.victim === 'you') { S.fac[f].goal = g; R.push({ f, loc: g.target, from: nearestHolding(f, g.target), warn: true, t: cap(fname(f)) + ' turn their attention to you: they want ' + LOCS[g.target].n + '.', warn: true }); }
   });
   S.report = R;
+  S.lastTurn = { cycle: S.cycle, items: R };
   return R;
 }
 
@@ -1133,7 +1140,7 @@ function initUI() {
     let html = '';
     if (S.over) html = '<b>The run is over.</b> <button id="showEnd">See how it ended</button>';
     else if (S.phase === 'jobs') {
-      html = '<div class="row"><b>Cycle ' + S.cycle + ': choose a job</b><span class="small">Pick an offer from the Jobs tab, or click any place on the map.</span><button id="skipJob">Skip this cycle</button></div>';
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': choose a job</b><span class="small">Pick an offer from the Jobs tab, or click any place on the map.</span><span>' + (S.lastTurn && S.lastTurn.items.length ? '<button id="replayTurn" title="Watch the factions\' last moves again">Replay the city</button> ' : '') + '<button id="skipJob">Skip this cycle</button></span></div>';
     } else if (S.phase === 'cityturn') {
       html = '<div class="row"><b>Cycle ' + S.cycle + ': the city moves</b><span class="small">Each faction pushes its scheme.</span></div>';
     } else if (S.phase === 'downtime') {
@@ -1142,6 +1149,7 @@ function initUI() {
         '<div class="small">Pick an action on each crew card (you get two). Court factions to buy friends; gather info to make the next job easier.</div>';
     }
     $('#phase').innerHTML = html;
+    const rb = $('#replayTurn'); if (rb) rb.onclick = replayTurn;
   }
   function renderLog() { $('#log').innerHTML = S.log.slice(0, 40).map(l => '<div>' + esc(l) + '</div>').join(''); }
   function render() { renderStats(); renderCrew(); renderMap(); renderSide(); renderPhase(); }
@@ -1219,22 +1227,48 @@ function initUI() {
       el.classList.remove('hidden');
       place(s);
       $('#coachEnd').onclick = end;
-      if (s.next) $('#coachNext').onclick = () => { if (s.after) { el.classList.add('hidden'); return; } i++; show(); };
+      if (s.next) $('#coachNext').onclick = () => { if (s.after) { el.classList.add('hidden'); document.body.classList.remove('coach-docked'); return; } i++; show(); };
     }
     function place(s) {
       const t = s.at && document.querySelector(s.at);
-      el.style.left = el.style.top = '';
-      const W = el.offsetWidth, Hh = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+      el.style.left = el.style.top = el.style.width = '';
+      document.body.classList.remove('coach-docked');
+      const vw = window.innerWidth, vh = window.innerHeight;
       document.querySelectorAll('.coach-target').forEach(x => x.classList.remove('coach-target'));
-      if (!t || s.side === 'center' || vw <= 900) { el.style.left = Math.max(8, (vw - W) / 2) + 'px'; el.style.top = (vw <= 900 ? 8 : Math.max(60, vh * 0.28 - Hh / 2)) + 'px'; if (t && t.id !== 'mapsvg') t.classList.add('coach-target'); return; }
-      t.classList.add('coach-target');
+      if (t && t.id !== 'mapsvg') t.classList.add('coach-target');
+      const modal = document.getElementById('modal'), box = document.getElementById('modalBox');
+      if (modal && !modal.classList.contains('hidden') && box) {
+        // a modal is open: sit beside it if there's room, otherwise dock along the bottom and shrink the modal
+        const mb = box.getBoundingClientRect(), room = vw - mb.right - 20;
+        if (room >= 230) {
+          el.style.width = Math.min(360, room) + 'px';
+          const tr = t ? t.getBoundingClientRect() : mb, H = el.offsetHeight;
+          el.style.left = (mb.right + 10) + 'px';
+          el.style.top = Math.min(vh - H - 8, Math.max(8, tr.top)) + 'px';
+          return;
+        }
+        el.style.width = Math.min(vw - 16, 720) + 'px';
+        document.body.classList.add('coach-docked');
+        const H = el.offsetHeight;
+        document.documentElement.style.setProperty('--coachH', H + 'px');
+        el.style.left = Math.max(8, (vw - el.offsetWidth) / 2) + 'px';
+        el.style.top = (vh - H - 8) + 'px';
+        return;
+      }
+      const W = el.offsetWidth, Hh = el.offsetHeight;
+      if (!t || s.side === 'center' || vw <= 900) { el.style.left = Math.max(8, (vw - W) / 2) + 'px'; el.style.top = (vw <= 900 ? 8 : Math.max(60, vh * 0.28 - Hh / 2)) + 'px'; return; }
       const r = t.getBoundingClientRect();
       let x = s.side === 'right' ? r.right + 14 : s.side === 'left' ? r.left - W - 14 : r.left + r.width / 2 - W / 2;
       let y = s.side === 'top' ? r.top - Hh - 14 : r.top;
       x = Math.min(vw - W - 8, Math.max(8, x)); y = Math.min(vh - Hh - 8, Math.max(56, y));
       el.style.left = x + 'px'; el.style.top = y + 'px';
     }
-    function end() { el.classList.add('hidden'); i = STEPS.length; document.querySelectorAll('.coach-target').forEach(x => x.classList.remove('coach-target')); try { localStorage.setItem('scoundrels.tutorial', 'done'); } catch (e) {} }
+    // follow the modal opening, closing or changing size
+    const replace = () => { if (i >= 0 && i < STEPS.length && !el.classList.contains('hidden')) place(STEPS[i]); };
+    new MutationObserver(replace).observe(document.getElementById('modal'), { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(replace).observe(document.getElementById('modalBox'), { childList: true });
+    window.addEventListener('resize', replace);
+    function end() { el.classList.add('hidden'); document.body.classList.remove('coach-docked'); i = STEPS.length; document.querySelectorAll('.coach-target').forEach(x => x.classList.remove('coach-target')); try { localStorage.setItem('scoundrels.tutorial', 'done'); } catch (e) {} }
     return {
       start() { i = 0; show(); },
       maybeStart() { if (!done()) this.start(); },
@@ -1370,27 +1404,66 @@ function initUI() {
     S.phase = 'cityturn';
     const R = factionTurn();
     R.forEach(r => log(r.t));
-    fitCity();
-    const cap = $('#caption');
-    let skipAll = false;
-    cap.onclick = () => (skipAll = true);
-    for (const r of R) {
-      if (skipAll || S.over) break;
-      S.flash = r.loc ? [r.loc] : [];
-      render();
-      cap.innerHTML = '<div class="cap' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '<span class="small"> — click to skip</span></div>';
-      cap.classList.remove('hidden');
-      await new Promise(res => setTimeout(res, r.loc ? 1500 : 1100));
-    }
-    cap.classList.add('hidden');
+    await animateTurn(R);
     S.flash = R.filter(r => r.loc && (r.bad || /seize|take/.test(r.t))).map(r => r.loc);
     if (S.over) return showEnd();
-    openModal('<h3>The city moves</h3>' + R.map(r => '<div class="rep' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '</div>').join('') +
-      '<p><button id="next" class="go">Begin cycle ' + (S.cycle + 1) + '</button></p>');
+    showTurnReport(R);
     coach.on('factionTurn');
-    $('#next').onclick = () => { newCycle(); tab = 'jobs'; closeModal(); render(); renderLog(); if (S.over) showEnd(); };
+  }
+  function showTurnReport(R, replayed) {
+    const live = S.phase === 'cityturn';
+    openModal('<h3>The city moves' + (live ? '' : ' (cycle ' + S.lastTurn.cycle + ')') + '</h3>' + R.map(r => '<div class="rep' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '">' + swatch(r.f) + r.t + '</div>').join('') +
+      '<p>' + (live ? '<button id="next" class="go">Begin cycle ' + (S.cycle + 1) + '</button> ' : '<button id="close">Close</button> ') + '<button id="replay">Replay on the map</button></p>');
+    $('#replay').onclick = async () => { closeModal(); await animateTurn(R); showTurnReport(R, true); };
+    if (live) $('#next').onclick = () => { newCycle(); tab = 'jobs'; closeModal(); render(); renderLog(); if (S.over) showEnd(); };
+    else $('#close').onclick = () => { closeModal(); render(); };
     render();
   }
+  // step through a turn on the map: each move gets its own arrow drawn in, a pulse on the target, and everything else fades
+  function animateTurn(R) {
+    return new Promise(done => {
+      if (!R.length) return done();
+      fitCity();
+      const cap = $('#caption'), svg = $('#mapsvg');
+      let k = 0, auto = true, timer = null;
+      const dur = r => (r.loc ? 1700 : 1100);
+      const draw = () => {
+        const r = R[k];
+        S.flash = r.loc ? [r.loc] : [];
+        render();
+        svg.classList.add('replaying');
+        let h = '';
+        if (r.loc) {
+          const B = placePos(r.loc), col = clockInk(fcolor(r.f));
+          if (r.from) {
+            const A = placePos(r.from), dx = B[0] - A[0], dy = B[1] - A[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+            const sx = A[0] + ux * 18, sy = A[1] + uy * 18, ex = B[0] - ux * 26, ey = B[1] - uy * 26, bend = Math.min(0.18, 40 / d);
+            const p = 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1) + ' Q' + ((sx + ex) / 2 - dy * bend).toFixed(1) + ' ' + ((sy + ey) / 2 + dx * bend).toFixed(1) + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
+            h += '<circle class="hlsrc" cx="' + A[0] + '" cy="' + A[1] + '" r="20" style="stroke:' + col + '"/>';
+            h += '<path class="hl-case" pathLength="1" d="' + p + '"/><path class="hl" pathLength="1" d="' + p + '" style="stroke:' + col + '" marker-end="url(#arrow-' + r.f + ')"/>';
+          }
+          h += '<circle class="hlring' + (r.bad ? ' bad' : '') + '" cx="' + B[0] + '" cy="' + B[1] + '" r="18" style="stroke:' + (r.bad || r.warn ? '#b8261b' : col) + '"/>';
+        }
+        if (r.pair) r.pair.forEach(f => holdings(f).forEach(id => { const [x, y] = placePos(id); h += '<circle class="hlpair" cx="' + x + '" cy="' + y + '" r="17" style="stroke:' + clockInk(fcolor(f)) + '"/>'; }));
+        $('#dyn').insertAdjacentHTML('beforeend', h);
+        cap.innerHTML = '<div class="cap' + (r.bad ? ' bad' : r.warn ? ' warn' : '') + '"><span class="ctr">' + (k + 1) + ' / ' + R.length + '</span><span class="ctext">' + swatch(r.f) + r.t + '</span>' +
+          '<span class="cbtns"><button data-cc="prev" title="Previous" ' + (k ? '' : 'disabled') + '>◀</button><button data-cc="play" title="' + (auto ? 'Pause' : 'Play') + '">' + (auto ? '❚❚' : '▶') + '</button><button data-cc="next" title="Next">▶▶</button><button data-cc="done">Done</button></span></div>';
+        cap.classList.remove('hidden');
+      };
+      const schedule = () => { clearTimeout(timer); if (auto) timer = setTimeout(() => (k < R.length - 1 ? (k++, draw(), schedule()) : finish()), dur(R[k])); };
+      const finish = () => { clearTimeout(timer); cap.classList.add('hidden'); cap.onclick = null; svg.classList.remove('replaying'); S.flash = []; render(); done(); };
+      cap.onclick = e => {
+        const c = e.target.dataset && e.target.dataset.cc; if (!c) return;
+        if (c === 'done') return finish();
+        if (c === 'prev') { k = Math.max(0, k - 1); auto = false; }
+        if (c === 'next') { if (k >= R.length - 1) return finish(); k++; auto = false; }
+        if (c === 'play') { auto = !auto; if (auto && k >= R.length - 1) k = 0; }
+        draw(); schedule();
+      };
+      draw(); schedule();
+    });
+  }
+  function replayTurn() { if (S.lastTurn && S.lastTurn.items.length) animateTurn(S.lastTurn.items).then(() => showTurnReport(S.lastTurn.items, true)); }
   function showEnd() {
     const words = { spider: 'You are finished: dead, broken or gone. Without the Spider at its centre, the web comes apart.', win: '' + TURF_WIN + ' places answer to you. The factions that are left pay you tribute, and the Watch looks the other way.', crackdown: 'The Watch kicks in your door. The crew is scattered, hanged or hauled away.', nocrew: 'No one is left. The cellar is cold and the city forgets your names.', lair: 'Your lair falls. Without it, the crew scatters to the winds.' };
     const hist = loadHistory();
@@ -1412,4 +1485,4 @@ function initUI() {
   coach.maybeStart();
 }
 
-if (typeof module !== 'undefined') module.exports = { get S() { return S; }, claims, makeJob, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, recruit, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };

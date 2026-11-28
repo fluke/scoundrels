@@ -1,0 +1,152 @@
+// Rules tests: run with  npm test  (no dependencies, Node 20+).
+global.localStorage = { getItem() { return null; }, setItem() {}, removeItem() {} };
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const G = require('../game.js');
+
+// make every die come up v while fn runs
+function withDice(v, fn) {
+  const real = Math.random;
+  Math.random = () => (v - 1) / 6 + 0.01;
+  try { return fn(); } finally { Math.random = real; }
+}
+const fresh = () => { G.newRun(); return G.S; };
+const placeOf = pred => Object.keys(G.LOCS).find(id => G.LOCS[id].kind !== 'lair' && pred(G.owner(id)));
+const tier = f => ({ watch: 3, varrow: 3, guild: 2, lanterns: 2, choir: 1, kings: 1 })[f];
+
+test('a new run: the Spider, three crew, one lair', () => {
+  const S = fresh();
+  assert.ok(G.spider());
+  assert.equal(G.hands().length, 3);
+  assert.equal(G.owner(G.lairId()), 'you');
+  assert.equal(G.turf(), 1);
+  assert.equal(S.offers.length, 3);
+});
+
+test('heat overflows into the wanted level', () => {
+  const S = fresh();
+  G.addHeat(G.HEAT_MAX + 2);
+  assert.equal(S.wanted, 1);
+  assert.equal(S.heat, 2);
+});
+
+test('from wanted 3 the Watch raids one of your places each time it rises', () => {
+  const S = fresh();
+  const id = placeOf(o => o !== 'you' && o !== 'watch');
+  S.loc[id].owner = 'you';
+  S.wanted = 1; G.addHeat(G.HEAT_MAX);
+  assert.equal(G.owner(id), 'you', 'no raid at wanted 2');
+  G.addHeat(G.HEAT_MAX);
+  assert.equal(S.wanted, 3);
+  assert.equal(G.owner(id), 'watch', 'raided at wanted 3');
+  assert.equal(G.owner(G.lairId()), 'you', 'the lair is never raided');
+});
+
+test('wanted 4 puts your lair under siege, and cooling down lifts it', () => {
+  const S = fresh();
+  S.wanted = 3; G.addHeat(G.HEAT_MAX);
+  assert.equal(S.wanted, G.WANTED_MAX);
+  assert.ok(S.siege && S.siege.target === G.lairId());
+  assert.equal(S.over, undefined === S.over ? undefined : S.over, 'the run goes on');
+  assert.ok(!S.over);
+  G.addHeat(-1);
+  assert.equal(S.wanted, 3);
+  assert.equal(S.siege, null);
+});
+
+test('a clean seize takes a weak faction\'s place in one job, and they move to take it back', () => {
+  fresh();
+  const id = placeOf(o => tier(o) === 1);
+  const victim = G.owner(id);
+  const j = G.makeJob('seize', id, null); j.ticks = 4;
+  G.applyJob(j, 'success', false);
+  assert.equal(G.owner(id), 'you');
+  const g = G.S.fac[victim].goal;
+  assert.ok(g && g.target === id && g.victim === 'you' && g.retake);
+});
+
+test('a great house\'s place takes more than one job', () => {
+  fresh();
+  const id = placeOf(o => o === 'varrow');
+  assert.equal(G.claimMax(id), 6);
+  const j = G.makeJob('seize', id, null); j.ticks = 4;
+  G.applyJob(j, 'success', false);
+  assert.equal(G.owner(id), 'varrow');
+  assert.equal(G.claims()[id].clock, 4);
+  const j2 = G.makeJob('seize', id, null); j2.ticks = 3;
+  G.applyJob(j2, 'success', true);
+  assert.equal(G.owner(id), 'you');
+});
+
+test('owners shore up your claim only in cycles you didn\'t hit it', () => {
+  const S = fresh();
+  const id = placeOf(o => tier(o) === 2);
+  G.players().forEach(f => (S.fac[f].goal = null));
+  S.claims = { [id]: { clock: 3, max: 6, hit: S.cycle } };
+  G.factionTurn();
+  assert.equal(G.claims()[id].clock, 3, 'hit this cycle: untouched');
+  G.claims()[id].hit = S.cycle - 1;
+  G.factionTurn();
+  assert.equal(G.claims()[id].clock, 2, 'missed a cycle: shored up by 1');
+});
+
+test('defending pushes a faction\'s clock back', () => {
+  const S = fresh();
+  const m = G.hands()[0];
+  S.fac.kings.goal = { target: G.lairId(), victim: 'you', clock: 5, max: 8 };
+  assert.ok(G.threats().some(t => t.f === 'kings'));
+  assert.ok(G.dtOK(m, 'defend'));
+  assert.ok(!G.dtOK(G.spider(), 'defend'), 'the Spider doesn\'t fight');
+  S.dt = { [m.id]: { k: 'defend', f: G.lairId() } };
+  withDice(6, () => G.runDowntime());
+  assert.equal(S.fac.kings.goal.clock, 3);
+});
+
+test('money-making downtime happens once per cycle, however many people you put on it', () => {
+  const S = fresh();
+  const [a, b] = G.hands();
+  S.coin = 0;
+  S.dt = { [a.id]: { k: 'hustle' }, [b.id]: { k: 'hustle' } };
+  assert.ok(G.dtTaken('hustle', null, String(b.id)), 'the menu shows it as taken');
+  withDice(6, () => G.runDowntime());
+  assert.equal(S.coin, 3);
+});
+
+test('crew back from a job can only rest', () => {
+  fresh();
+  const m = G.hands()[0];
+  m.spent = true; m.stress = 3;
+  assert.ok(!G.dtOK(m, 'hustle'));
+  assert.ok(!G.dtOK(m, 'defend'));
+  assert.ok(G.dtOK(m, 'vice'));
+});
+
+test('roles: one person per role, and the Spider never goes', () => {
+  fresh();
+  for (const plan of Object.keys(G.PLANS)) {
+    const a = G.autoAssign(plan, G.S.crew.map(m => m.id));
+    const ids = Object.values(a).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length, plan + ': nobody holds two roles');
+    assert.ok(!ids.includes(G.spider().id), plan + ': the Spider stays home');
+  }
+});
+
+test('a heist runs to an outcome and the crew who went are spent', async () => {
+  fresh();
+  const j = G.S.offers[0];
+  const assign = G.autoAssign('stealth', G.hands().map(m => m.id));
+  const sum = await G.runHeist(j, 'stealth', assign);
+  assert.ok(['success', 'blown', 'routed', 'abort'].includes(sum.outcome));
+  const went = Object.values(assign).filter(Boolean);
+  G.S.crew.filter(m => went.includes(m.id)).forEach(m => assert.ok(m.spent, m.name + ' is spent'));
+});
+
+test('whole runs finish, with either bot, in a sensible number of cycles', async () => {
+  const { simulate } = require('../tools/sim.js');
+  for (const smart of [true, false]) {
+    const r = await simulate(40, smart);
+    const ended = r.results.filter(x => ['win', 'lair', 'crackdown', 'nocrew', 'spider'].includes(x.over)).length;
+    assert.ok(ended >= 38, (smart ? 'careful' : 'random') + ' bot: runs should end (' + JSON.stringify(r.by) + ')');
+    assert.ok(r.cycles < 45, 'runs should be short, got ' + r.cycles + ' cycles');
+  }
+});

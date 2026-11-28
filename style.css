@@ -177,7 +177,7 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 #mapsvg.far .dname{font-size:38px}
 
 /* faction turn caption */
-#caption{position:absolute;left:50%;top:70px;transform:translateX(-50%);z-index:5;max-width:min(680px,92vw);cursor:pointer}
+#caption{position:absolute;left:330px;right:420px;top:118px;z-index:5}
 #caption.hidden{display:none}
 #caption .cap{background:var(--ink);color:var(--paper);padding:10px 16px;font:17px var(--body);box-shadow:0 8px 30px rgba(0,0,0,.5)}
 #caption .cap.warn{background:#5b2a0e}
@@ -213,7 +213,7 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
   .panel .tog{display:none}
   .panel.top{left:8px;right:8px;top:8px}
   .panel.top .row>.small{display:none}
-  #caption{top:auto;bottom:60px}
+  #caption{top:auto;bottom:52px;left:6px;right:6px}#caption .cap{flex-wrap:wrap;gap:6px}
   #modalBox{width:100vw;max-height:100%;padding:14px}
   .heist{grid-template-columns:1fr}
   #hlog{height:34vh}
@@ -251,3 +251,25 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 ul.effects{margin:4px 0 6px;padding-left:18px;font-size:14.5px;line-height:1.35}
 ul.effects li{margin:1px 0}
 ul.effects li::marker{color:var(--red)}
+
+/* tutorial docked under an open modal */
+body.coach-docked #modal{align-items:flex-start;padding:8px 0 calc(var(--coachH, 160px) + 16px);box-sizing:border-box}
+body.coach-docked #modalBox{max-height:100%}
+
+/* the city's turn, step by step */
+#caption .cap{display:flex;align-items:center;gap:12px}
+#caption .ctr{font:13px var(--display);opacity:.7;white-space:nowrap}
+#caption .ctext{flex:1}
+#caption .cbtns{display:flex;gap:4px;white-space:nowrap}
+#caption .cbtns button{background:rgba(255,255,255,.12);color:var(--paper);border:1px solid rgba(255,255,255,.3);padding:3px 8px;font-size:13px}
+#caption .cbtns button[disabled]{opacity:.35}
+#mapsvg.replaying .move,#mapsvg.replaying .move-case,#mapsvg.replaying .onmove{opacity:.12}
+#mapsvg.replaying .pin{opacity:.55}
+#mapsvg.replaying .pin.flash{opacity:1}
+#mapsvg .hl{fill:none;stroke-width:8;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:hldraw .8s ease-out forwards;pointer-events:none}
+#mapsvg .hl-case{fill:none;stroke:#fbfaf7;stroke-width:15;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:hldraw .8s ease-out forwards;pointer-events:none}
+@keyframes hldraw{to{stroke-dashoffset:0}}
+#mapsvg .hlring{fill:none;stroke-width:5;animation:hlpulse 1.1s ease-out infinite;pointer-events:none}
+#mapsvg .hlsrc{fill:none;stroke-width:3;stroke-dasharray:4 4;pointer-events:none}
+#mapsvg .hlpair{fill:none;stroke-width:4;opacity:.9;pointer-events:none}
+@keyframes hlpulse{0%{r:18;opacity:1}100%{r:46;opacity:0}}

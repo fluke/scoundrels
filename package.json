@@ -1,0 +1,14 @@
+{
+  "name": "scoundrels",
+  "private": true,
+  "description": "A crew roguelite in the browser. No build step; open index.html.",
+  "scripts": {
+    "test": "node --test tests/rules.test.js",
+    "test:browser": "node --test tests/browser.test.mjs",
+    "test:all": "node --test tests/rules.test.js tests/browser.test.mjs",
+    "sim": "node tools/sim.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
