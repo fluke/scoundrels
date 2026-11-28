@@ -429,7 +429,7 @@ function threats() {
   return t;
 }
 const HARM = ['', 'Bruised', 'Wounded (−1d)', 'Broken (can\'t work)', 'Dead'];
-const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 5;
+const STRESS_MAX = 9, HEAT_MAX = 9, WANTED_MAX = 4, TURF_WIN = 6;
 
 // ================= Helpers =================
 const rnd = () => Math.random();
