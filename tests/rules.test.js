@@ -10,7 +10,7 @@ function withDice(v, fn) {
   Math.random = () => (v - 1) / 6 + 0.01;
   try { return fn(); } finally { Math.random = real; }
 }
-const fresh = () => { G.newRun(); return G.S; };
+const fresh = () => { G.newRun({ classic: true }); return G.S; };
 const placeOf = pred => Object.keys(G.LOCS).find(id => G.LOCS[id].kind !== 'lair' && pred(G.owner(id)));
 const tier = f => ({ watch: 3, varrow: 3, guild: 2, lanterns: 2, choir: 1, kings: 1 })[f];
 
@@ -170,6 +170,33 @@ test('every class has something to say in each situation, and a face', () => {
   for (const pb of ['Cutter', 'Hound', 'Leech', 'Lurk', 'Slide', 'Whisper'])
     for (const k of ['start', 'good', 'bad', 'hurt', 'strain', 'broke', 'vice', 'join']) assert.ok(G.BARKS[pb][k].length, pb + ' ' + k);
   for (const m of G.S.crew) assert.match(G.portrait(m, 50), /^<svg/);
+});
+
+test('a normal run shuffles the city outside Rook\'s End', () => {
+  const seen = new Set();
+  for (let i = 0; i < 6; i++) { G.newRun(); seen.add(JSON.stringify(Object.fromEntries(Object.entries(G.S.loc).map(([k, v]) => [k, v.owner])))); assert.equal(G.S.loc['rooksend.0'].owner, 'you'); }
+  assert.ok(seen.size > 1);
+});
+
+test('legacy: notoriety at the end, perks at the start, a veteran carries on', () => {
+  const store = {}; global.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => (store[k] = v), removeItem: k => delete store[k] };
+  try {
+    G.newRun({ mod: 'lean' });
+    assert.equal(G.S.coin, 0, 'lean times: no coin');
+    // keep a survivor for the next run
+    const vet = G.hands()[0], best = Math.max(...Object.values(vet.actions));
+    G.keepVeteran(vet.id);
+    const v = G.loadLegacy().veteran;
+    assert.ok(v.traits.includes('Veteran'));
+    assert.equal(Math.max(...Object.values(v.actions)), Math.min(4, best + 1));
+    const l = G.loadLegacy(); l.notoriety = 10; G.saveLegacy(l);
+    assert.equal(G.buyPerk('coin'), true);
+    G.newRun();
+    assert.ok(G.S.crew.some(m => m.name === vet.name && m.traits.includes('Veteran')), 'the veteran is back');
+    assert.equal(new Set(G.S.crew.map(m => m.pb)).size, G.S.crew.length, 'still one of each playbook');
+    assert.equal(G.S.coin, 7, 'the stash');
+    assert.equal(G.loadLegacy().veteran, null, 'only once');
+  } finally { global.localStorage = { getItem() { return null; }, setItem() {}, removeItem() {} }; }
 });
 
 test('crew back from a job can only rest', () => {

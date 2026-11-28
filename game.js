@@ -169,6 +169,9 @@ function approachMods(j, plan) {
   if (D && D.strong.includes(plan)) parts.push(['they\'re ready for ' + PLANS[plan].n, -1]);
   if (D && D.weak === plan) parts.push(['their soft spot', 1]);
   if (P[plan]) parts.push([(P[plan] > 0 ? 'suits a ' : 'hard in a ') + KINDS[LOCS[j.target].kind].n.toLowerCase(), P[plan]]);
+  if (modIs('fog') && (plan === 'stealth' || plan === 'occult')) parts.push(['fog season', 1]);
+  if (modIs('fog') && plan === 'assault') parts.push(['fog season', -1]);
+  if (modIs('dead') && plan === 'occult') parts.push(['restless dead', 1]);
   const seen = Math.min(2, ((S.fac[j.victim] || {}).seen || {})[plan] || 0);
   if (seen) parts.push(['they\'ve seen this before', -seen]);
   return parts;
@@ -577,19 +580,44 @@ function makeMember(pb, candidate) {
 }
 const attr = (m, name) => ATTR[name].filter(a => m.actions[a] > 0).length;
 
-function newRun() {
+function newRun(opts) {
+  opts = opts || {};
   S = { cycle: 1, phase: 'jobs', coin: 4, gear: 1, intel: 0, rep: 0, heat: 0, wanted: 0,
     crew: [], loc: {}, dheat: {}, fac: {}, rel: {}, offers: [], dt: {}, log: [], fallen: [], report: [], flash: [],
     nextId: 1, over: null, scoresDone: 0, inHeist: false, recruitClock: 0, ups: {} };
   Object.values(LOCS).forEach(L => (S.loc[L.id] = { owner: L.owner0 }));
   Object.keys(DIST).forEach(d => (S.dheat[d] = 0));
   Object.keys(FACTIONS).forEach(f => (S.fac[f] = { status: 0, goal: null, stalled: false }));
-  START_RELS.forEach(([a, b, v]) => setRel(a, b, v));
-  S.fac.kings.status = -1; // you set up on their turf
+  if (opts.classic) START_RELS.forEach(([a, b, v]) => setRel(a, b, v));
+  else {
+    // a different city: who holds what outside Rook's End, and who hates whom
+    const ids = Object.keys(LOCS).filter(id => LOCS[id].d !== 'rooksend' && !['watch', 'you'].includes(LOCS[id].owner0));
+    const owners = shuffle(ids.map(id => LOCS[id].owner0));
+    ids.forEach((id, i) => (S.loc[id].owner = owners[i]));
+    const fs = Object.keys(FACTIONS).filter(f => f !== 'watch'), pairs = [];
+    fs.forEach((a, i) => fs.slice(i + 1).forEach(b => pairs.push([a, b])));
+    const vals = START_RELS.map(r => r[2]);
+    shuffle(pairs).slice(0, vals.length).forEach(([a, b], i) => setRel(a, b, vals[i]));
+  }
+  S.mod = opts.classic ? null : opts.mod || null;
+  if (S.mod === 'war') { const fs = shuffle(Object.keys(FACTIONS).filter(f => f !== 'watch')); setRel(fs[0], fs[1], -3); S.warPair = [fs[0], fs[1]]; }
+  S.fac.kings.status = (loadLegacy().perks || {}).kings ? 0 : -1; // you set up on their turf
   const you = makeMember('Spider'); you.isYou = true; you.traits = []; S.crew.push(you);
-  shuffle(Object.keys(PLAYBOOKS).filter(p => p !== 'Spider')).slice(0, 3).forEach(pb => S.crew.push(makeMember(pb)));
+  const leg = opts.classic ? { perks: {} } : loadLegacy(), pk = leg.perks || {};
+  const vet = leg.veteran;
+  if (vet) { vet.id = nid(); S.crew.push(vet); leg.veteran = null; saveLegacy(leg); }
+  const starters = (pk.fourth ? 4 : 3) - (vet ? 1 : 0);
+  shuffle(Object.keys(PLAYBOOKS).filter(p => p !== 'Spider' && (!vet || p !== vet.pb))).slice(0, starters).forEach(pb => S.crew.push(makeMember(pb)));
+  if (pk.coin) S.coin += 3;
+  if (pk.gear) S.gear += 2;
+  if (pk.intel) S.intel = 2;
+  if (pk.recruit) S.recruitClock = 3;
+  if (pk.vault) S.ups.vault = true;
+  if (S.mod === 'lean') S.coin = 0;
   players().forEach(f => (S.fac[f].goal = pickGoal(f)));
   S.offers = genOffers();
+  if (vet) log(vet.name + ', a ' + vet.pb + ' who survived the last crew, is back for more' + (vet.runsSurvived > 1 ? ' (' + vet.runsSurvived + ' crews now)' : '') + '.');
+  if (S.mod) log('This run: ' + MODS[S.mod].n + '. ' + MODS[S.mod].d + (S.warPair ? ' (' + fname(S.warPair[0]) + ' and ' + fname(S.warPair[1]) + '.)' : ''));
   log('You — ' + you.name + ', the Spider — take a cold cellar in Rook\'s End, on Gutter Kings ground. Every corner of this city belongs to someone.');
 }
 
@@ -649,11 +677,67 @@ function addHeat(n) {
   if (S.heat < 0) S.heat = 0;
   if (S.siege && S.wanted < WANTED_MAX) { S.siege = null; log('The Watch lifts the siege on your lair.'); }
 }
+// ================= Legacy: what outlives a run =================
+const LEGACY_KEY = 'scoundrels.legacy';
+const MODS = {
+  plague:  { n: 'Plague year',          bonus: 2, d: 'Vices clear 1 less stress. Every job pays 1 more coin.' },
+  captain: { n: 'A new Watch captain',  bonus: 2, d: 'Every job draws 1 more heat, and pays 2 more coin.' },
+  war:     { n: 'Open war',             bonus: 1, d: 'Two factions start at war with each other.' },
+  lean:    { n: 'Lean times',           bonus: 2, d: 'You start with no coin. Working the streets pays 1 more.' },
+  fog:     { n: 'Fog season',           bonus: 1, d: 'Stealth and Occult plans +1; Assault −1.' },
+  dead:    { n: 'Restless dead',        bonus: 2, d: 'Occult plans +1. A job that fails costs everyone who went 1 stress.' },
+};
+const modIs = k => S && S.mod === k;
+const PERKS = {
+  coin:    { n: 'A stash under the floor', cost: 4,  d: 'start with 3 more coin' },
+  gear:    { n: 'Old tools',               cost: 3,  d: 'start with 2 more gear' },
+  intel:   { n: 'An old informant',        cost: 3,  d: 'start with 2 intel' },
+  recruit: { n: 'A name people know',      cost: 4,  d: 'the recruiting clock starts at 3/6' },
+  kings:   { n: 'Friends on the street',   cost: 5,  d: 'the Gutter Kings start neutral, not hostile' },
+  vault:   { n: 'A dry cellar',            cost: 6,  d: 'start with the hidden vault built' },
+  fourth:  { n: 'Loyal muscle',            cost: 10, d: 'start with a fourth crew member' },
+};
+TRAITS.Veteran = 'has done this before: no −1d for stepping in out of position';
+function loadLegacy() { try { const l = JSON.parse(localStorage.getItem(LEGACY_KEY)); if (l && l.wall) return l; } catch (e) {} return { notoriety: 0, perks: {}, wall: [], veteran: null, runs: 0 }; }
+function saveLegacy(l) { try { localStorage.setItem(LEGACY_KEY, JSON.stringify(l)); } catch (e) {} }
+function buyPerk(k) { const l = loadLegacy(), P = PERKS[k]; if (!P || l.perks[k] || l.notoriety < P.cost) return false; l.notoriety -= P.cost; l.perks[k] = true; saveLegacy(l); return true; }
+const EPITAPHS = {
+  dead: ['They never did learn to duck.', 'Buried without a name, which is how they wanted it.', 'The river took the body. The city took the rest.', 'Owed money to half of Rook\'s End. Nobody came to collect.', 'Someone still leaves a candle for them.'],
+  gone: ['Walked out one night and didn\'t look back.', 'Last seen on a boat heading out past the lighthouse.', 'Found religion, or something like it.', 'They say they keep a tavern now, somewhere quieter.', 'The work took everything they had.'],
+  end: { crackdown: 'Hanged at Gallowgate when the Watch came.', lair: 'Fled the city when the cellar fell.', nocrew: 'Drank alone in the cold cellar until the end.', win: 'Lived to see the city answer to them.', spider: 'The web died with them.' },
+};
+// put someone on the wall: their face, their story, how it ended
+function remember(m, why, fate) {
+  const l = loadLegacy();
+  l.wall.unshift({ id: m.id, name: m.name, pb: m.pb, why, run: (l.runs || 0) + 1, cycle: S.cycle, scores: m.scores || 0, looks: looks(m), bio: bio(m), traumas: m.traumas.slice(), dead: /dead/.test(why),
+    epitaph: fate || pick(/dead/.test(why) ? EPITAPHS.dead : EPITAPHS.gone) });
+  l.wall = l.wall.slice(0, 60); saveLegacy(l);
+}
+// the end of a run: notoriety earned, and the Spider's fate on the wall
+function settleLegacy() {
+  const l = loadLegacy();
+  const earned = 1 + turf() + Math.floor(S.cycle / 4) + Math.floor((S.scoresDone || 0) / 3) + (S.over === 'win' ? 5 : 0) + (S.mod && MODS[S.mod] ? MODS[S.mod].bonus : 0);
+  l.notoriety += earned; l.runs = (l.runs || 0) + 1; saveLegacy(l);
+  const you = spider(); if (you && S.over !== 'spider') remember(you, S.over === 'win' ? 'retired a legend' : 'the crew fell', EPITAPHS.end[S.over]);
+  S.earned = earned;
+}
+// after a run, one survivor can carry on into the next, harder for it
+function keepVeteran(id) {
+  const m = S.crew.find(x => x.id === id && !x.isYou && x.harm < 4); if (!m) return null;
+  const v = JSON.parse(JSON.stringify(m));
+  const best = ALL_ACTIONS.filter(a => v.actions[a] > 0).sort((a, b) => v.actions[b] - v.actions[a]).slice(0, 2);
+  best.forEach(a => (v.actions[a] = Math.min(4, v.actions[a] + 1)));
+  if (!v.traits.includes('Veteran')) v.traits.push('Veteran');
+  v.traumas = v.traumas.slice(1); v.stress = 0; v.harm = 0; v.xp = 0; v.out = false; v.spent = false; v.away = false; v.awayNext = false; v.bond = null; v.retiring = false;
+  v.runsSurvived = (v.runsSurvived || 0) + 1;
+  const l = loadLegacy(); l.veteran = v; saveLegacy(l); return v;
+}
 function removeMember(m, why) {
   S.crew = S.crew.filter(x => x !== m);
   delete S.dt[m.id];
   S.crew.forEach(o => { if (o.bond === m.id) o.bond = null; });
   S.fallen.push({ name: m.name, pb: m.pb, why, cycle: S.cycle });
+  remember(m, why);
   log(m.name + ' ' + why + '.');
 }
 function checkDeaths() {
@@ -669,6 +753,7 @@ let onGameOver = () => {};
 function endRun(why) {
   if (S.over) return;
   S.over = why;
+  settleLegacy();
   const hist = loadHistory();
   hist.unshift({ why, cycles: S.cycle, turf: turf(), rep: S.rep, scores: S.scoresDone, at: Date.now() });
   try { localStorage.setItem('scoundrels.history', JSON.stringify(hist.slice(0, 20))); localStorage.removeItem(SAVE_KEY); } catch (e) {}
@@ -789,7 +874,7 @@ function makeJob(type, target, client, third) {
   const loot = type === 'rob' ? 2 + 2 * tier + (KINDS[L.kind].coin || 0) : type === 'seize' ? 1 + tier : 0;
   const title = JOBS[type].n + ' ' + L.n;
   return { id: nid(), type, target, victim: o, client: client || null, third: third || null, tier,
-    payout: fee + loot, rep: 1 + tier, heat: 2 + Math.ceil(tier / 2),
+    payout: fee + loot + (modIs('plague') ? 1 : 0) + (modIs('captain') ? 2 : 0), rep: 1 + tier, heat: 2 + Math.ceil(tier / 2) + (modIs('captain') ? 1 : 0),
     weak: pick(Object.keys(PLANS).filter(p => !(DEFENCES[o] || { strong: [] }).strong.includes(p) && !((PLACE_MODS[L.kind] || {})[p] < 0))), name: title, district: L.d };
 }
 function genOffers() {
@@ -928,7 +1013,7 @@ function runDowntime() {
       case 'vice': {
         const V = VICE_INFO[m.vice] || { at: 'somewhere', cost: 0 };
         const r = roll(Math.min(attr(m, 'insight'), attr(m, 'prowess'), attr(m, 'resolve')));
-        let clear = r.best + (has('tavern') ? 1 : 0) - (m.traumas.includes('Obsessed') ? 1 : 0) + (m.vice === 'Luxury' ? 1 : 0);
+        let clear = r.best + (has('tavern') ? 1 : 0) - (m.traumas.includes('Obsessed') ? 1 : 0) + (m.vice === 'Luxury' ? 1 : 0) - (modIs('plague') ? 1 : 0);
         const paid = S.coin >= V.cost; if (paid) S.coin -= V.cost; else clear = Math.floor(clear / 2);
         const over = clear > m.stress; m.stress = Math.max(0, m.stress - clear);
         let t = m.name + ' goes to ' + V.at + ' for ' + m.vice.toLowerCase() + ' (' + showDice(r) + ')' + (V.cost ? (paid ? ', −' + V.cost + ' coin' : ', but can\'t pay and only half-enjoys it') : '') + ': ' + (over ? 'stress cleared' : '−' + clear + ' stress');
@@ -950,7 +1035,7 @@ function runDowntime() {
       case 'acquire': { const g = R.best === 6 ? 2 : 1; S.gear = Math.min(gearMax(), S.gear + g); if (R.best <= 3) addHeat(1); lines.push(m.name + ' acquires gear' + res + ': +' + g + ' gear' + (R.best <= 3 ? ', +1 heat' : '') + '.'); break; }
       case 'info': { const g = R.best === 6 ? 2 : 1; S.intel = Math.min(3, S.intel + g); lines.push(m.name + ' gathers information' + res + ': +' + g + ' intel.'); break; }
       case 'lielow': { const h = hasUp('safehouse') ? 5 : 3; addHeat(-h); lines.push(m.name + ' keeps the crew\'s heads down: −' + h + ' heat.'); break; }
-      case 'hustle': { const c = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1; S.coin += c; lines.push(m.name + ' works the streets' + res + ': +' + c + ' coin.'); break; }
+      case 'hustle': { const c = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1; const c2 = c + (modIs('lean') ? 1 : 0); S.coin += c2; lines.push(m.name + ' works the streets' + res + ': +' + c2 + ' coin.'); break; }
       case 'recruit': {
         const t = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1;
         S.recruitClock = Math.min(RECRUIT_MAX, (S.recruitClock || 0) + t);
@@ -1062,7 +1147,7 @@ async function runHeist(job, plan, assign) {
       if (holder && active.includes(holder)) best = { m: holder, ...bestAction(holder, ob.a) };
       else {
         for (const m of active) { const b = bestAction(m, ob.a); if (!best || b.d > best.d || (b.d === best.d && m.stress < best.m.stress)) best = { m, ...b }; }
-        if (ob.role != null) { best.d = Math.max(0, best.d - 1); notes.push((holder ? holder.name.split(' ')[0] + ' is down, ' : 'no ' + roles[ob.role].n + ', ') + 'out of position −1d'); }
+        if (ob.role != null && !best.m.traits.includes('Veteran')) { best.d = Math.max(0, best.d - 1); notes.push((holder ? holder.name.split(' ')[0] + ' is down, ' : 'no ' + roles[ob.role].n + ', ') + 'out of position −1d'); }
       }
       const m = best.m; let dice = best.d;
       if (m.bond && active.some(o => o.id === m.bond)) { dice++; notes.push('old partners +1d'); }
@@ -1155,6 +1240,7 @@ function finishHeist(outcome) {
     if (m.traumas.includes('Vicious') || m.traumas.includes('Reckless')) heat++;
     m.out = m.harm >= 3; m.scores++; m.xp++; m.spent = true;
   });
+  if (modIs('dead') && outcome !== 'success') H.crew.forEach(m => { if (m.harm < 4) addStress(m, 1); });
   S.coin += coin; S.rep += rep; S.dheat[j.district] = Math.min(4, S.dheat[j.district] + 2);
   if (outcome === 'success') S.scoresDone++;
   j.ticks = outcome === 'success' ? (H.alarm >= 2 ? 3 : 4) : outcome === 'blown' && done * 2 >= H.obstacles.length ? 1 : 0;
@@ -1772,7 +1858,45 @@ function initUI() {
       },
     };
   })();
-  $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} newRun(); focus = 'rooksend'; closeModal(); render(); renderLog(); } };
+  $('#btnNew').onclick = () => { if (S.over || confirm('Abandon this run and start a new one?')) openNewRun(); };
+  $('#btnLegacy').onclick = () => openLegacy();
+  // a face for someone on the wall
+  const wallFace = (w, size) => portrait({ id: w.id, name: w.name, pb: w.pb, looks: w.looks, stress: 0, harm: 0 }, size);
+  function openLegacy(back) {
+    const l = loadLegacy();
+    const draw = () => {
+      const L2 = loadLegacy();
+      openModal('<h3>Legacy</h3><p class="small">What outlives a crew. You have <b>' + L2.notoriety + ' notoriety</b> from ' + (L2.runs || 0) + ' run' + (L2.runs === 1 ? '' : 's') + '. Earn more by lasting, taking turf, doing jobs, winning, and playing with a run modifier.</p>' +
+        (L2.veteran ? '<div class="vetline">' + portrait(L2.veteran, 48) + '<div><b>' + esc(L2.veteran.name) + '</b>, ' + L2.veteran.pb + ', is waiting for the next crew.<div class="small">Veteran: two best actions +1, no penalty for stepping in out of position.</div></div></div>' : '') +
+        '<h2>Small advantages</h2><div class="ups">' + Object.entries(PERKS).map(([k, P]) => '<div class="up' + (L2.perks[k] ? ' owned' : '') + '"><div><b>' + P.n + '</b><div class="small">' + P.d + '</div></div>' +
+          (L2.perks[k] ? '<span class="small">Yours</span>' : '<button data-perk="' + k + '" ' + (L2.notoriety >= P.cost ? '' : 'disabled') + '>' + P.cost + ' notoriety</button>') + '</div>').join('') + '</div>' +
+        '<h2>The wall of the fallen</h2>' + (L2.wall.length ? '<div class="wall">' + L2.wall.map(w => '<div class="fallen' + (w.dead ? ' dead' : '') + '">' + wallFace(w, 64) + '<div><b>' + esc(w.name) + '</b> <span class="small">' + w.pb + '</span><div class="small">' + esc(w.why) + ' · run ' + w.run + ', cycle ' + w.cycle + ' · ' + (w.scores || 0) + ' jobs' + (w.traumas && w.traumas.length ? ' · ' + w.traumas.join(', ') : '') + '</div><div class="epitaph">' + esc(w.epitaph) + '</div></div></div>').join('') + '</div>' : '<p class="small">Nobody yet. Give it time.</p>') +
+        '<p><button id="close">' + (back ? 'Back' : 'Close') + '</button></p>');
+      box.querySelectorAll('[data-perk]').forEach(b => (b.onclick = () => { if (buyPerk(b.dataset.perk)) draw(); }));
+      $('#close').onclick = () => { if (back) back(); else { closeModal(); render(); } };
+    };
+    draw();
+  }
+  // before a run: pick a modifier (or none); the legacy that comes with you
+  let nrOffer = null, nrMod = null;
+  function openNewRun() {
+    const l = loadLegacy();
+    if (!nrOffer) { nrOffer = shuffle(Object.keys(MODS)).slice(0, 3); nrMod = null; }
+    const offer = nrOffer;
+    const draw = () => {
+      openModal('<h3>A new crew</h3><p class="small">The city is never quite the same: who holds what, and who hates whom, changes every run.</p>' +
+        (l.veteran ? '<div class="vetline">' + portrait(l.veteran, 48) + '<div><b>' + esc(l.veteran.name) + '</b>, ' + l.veteran.pb + ', comes with you.</div></div>' : '') +
+        (Object.keys(l.perks).length ? '<p class="small">Your advantages: ' + Object.keys(l.perks).map(k => PERKS[k].n).join(' · ') + '</p>' : '') +
+        '<h2>Run modifier</h2><div class="mods">' + offer.map(k => '<button data-mod="' + k + '" class="' + (nrMod === k ? 'on' : '') + '"><b>' + MODS[k].n + '</b><span class="small">' + MODS[k].d + '</span><span class="small bonus">+' + MODS[k].bonus + ' notoriety</span></button>').join('') +
+        '<button data-mod="" class="' + (!nrMod ? 'on' : '') + '"><b>No modifier</b><span class="small">The city as it usually is.</span></button></div>' +
+        '<p><button id="start" class="go">Start the run</button> <button id="leg">Legacy (' + l.notoriety + ')</button> <button id="cancel">Not yet</button></p>');
+      box.querySelectorAll('[data-mod]').forEach(b => (b.onclick = () => { nrMod = b.dataset.mod || null; draw(); }));
+      $('#leg').onclick = () => openLegacy(() => openNewRun());
+      $('#cancel').onclick = () => { closeModal(); if (S.over) showEnd(); else render(); };
+      $('#start').onclick = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} newRun({ mod: nrMod }); nrOffer = null; focus = 'rooksend'; tab = 'jobs'; closeModal(); render(); renderLog(); };
+    };
+    draw();
+  }
 
   function help() {
     openModal('<h3>How it works</h3>' +
@@ -1960,14 +2084,20 @@ function initUI() {
     const hist = loadHistory();
     openModal('<h3>' + (S.over === 'win' ? 'Victory' : 'The end of the crew') + '</h3><p>' + words[S.over] + '</p>' +
       '<p>' + S.cycle + ' cycles · ' + S.scoresDone + ' jobs · ' + turf() + ' places held · ' + S.rep + ' rep</p>' +
-      (S.fallen.length ? '<p class="small">Remembered: ' + S.fallen.map(f => esc(f.name) + ', ' + f.pb + ' (' + f.why + ')').join('; ') + '</p>' : '') +
+      '<p><b>+' + (S.earned || 0) + ' notoriety</b>' + (S.mod ? ' (including ' + MODS[S.mod].bonus + ' for ' + MODS[S.mod].n + ')' : '') + '. Spend it in <i>Legacy</i>.</p>' +
+      (S.fallen.length ? '<p class="small">On the wall now: ' + S.fallen.map(f => esc(f.name) + ', ' + f.pb + ' (' + f.why + ')').join('; ') + '</p>' : '') +
+      (() => { const alive = S.crew.filter(m => !m.isYou && m.harm < 4); const v = loadLegacy().veteran;
+        return alive.length ? '<h2>Who carries on?</h2><p class="small">One survivor can join your next crew, tougher for it: their two best actions +1 and the Veteran trait.</p><div class="vets">' +
+          alive.map(m => '<button data-vet="' + m.id + '" class="' + (v && v.name === m.name ? 'on' : '') + '">' + portrait(m, 56) + '<span><b>' + esc(m.name) + '</b><br><span class="small">' + m.pb + ' · ' + m.scores + ' jobs</span></span></button>').join('') + '</div>' : ''; })() +
       '<h2>Past runs</h2><div class="small">' + hist.map(h => h.why + ' — cycle ' + h.cycles + ', ' + (h.turf != null ? h.turf + ' places, ' : '') + h.scores + ' jobs').join('<br>') + '</div>' +
       '<p><button id="again" class="go">New run</button> <button id="close">Look at the map</button> <button id="fb">Send feedback</button></p>');
     $('#fb').onclick = feedback;
-    $('#again').onclick = () => { newRun(); focus = 'rooksend'; tab = 'jobs'; closeModal(); render(); renderLog(); };
+    $('#again').onclick = () => openNewRun();
+    box.querySelectorAll('[data-vet]').forEach(b => (b.onclick = () => { keepVeteran(+b.dataset.vet); showEnd(); }));
     $('#close').onclick = () => { closeModal(); render(); };
   }
   onGameOver = () => {};
+  window.showEnd = showEnd; window.openLegacy = openLegacy;
 
   const fresh = !load();
   if (!fresh && S.phase === 'cityturn') S.phase = 'downtime';
@@ -1976,4 +2106,4 @@ function initUI() {
   coach.maybeStart();
 }
 
-if (typeof module !== 'undefined') module.exports = { portrait, looks, joinRecruit, freePlaybooks, VICE_INFO, BARKS, bark, gearMax, UPGRADES, buyUpgrade, purse, upkeep, hasUp, bio, approachNet, approachMods, DEFENCES, PLACE_MODS, get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { MODS, loadLegacy, saveLegacy, buyPerk, PERKS, keepVeteran, remember, LEGACY_KEY, portrait, looks, joinRecruit, freePlaybooks, VICE_INFO, BARKS, bark, gearMax, UPGRADES, buyUpgrade, purse, upkeep, hasUp, bio, approachNet, approachMods, DEFENCES, PLACE_MODS, get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };

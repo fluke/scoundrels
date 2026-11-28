@@ -345,3 +345,21 @@ body.coach-docked #modalBox{max-height:100%}
 .cand .go{margin-top:6px}
 .away{color:#8a2a17;font-style:italic}
 .vice{border-bottom:1px dotted #8f8b82;cursor:help}
+.wall{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px;margin:6px 0 10px}
+.fallen{display:flex;gap:10px;padding:8px;background:#efece4;border-left:3px solid #55524c}
+.fallen.dead{border-left-color:#141414}
+.fallen.dead .portrait{filter:grayscale(1) brightness(.8)}
+.epitaph{font-style:italic;font-size:13px;color:#55524c;margin-top:2px}
+.vetline{display:flex;gap:10px;align-items:center;padding:6px 8px;background:#efece4;margin:6px 0}
+.mods{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:6px 0 10px}
+.mods button{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;padding:8px 10px;text-transform:none;font-variant:normal;letter-spacing:0;background:#faf8f3;color:#141414;border:1px solid #d6d2c8}
+.mods button:hover:not(:disabled){background:#efece4;color:#141414}
+.mods button.on{background:#f3e3dc}
+.mods button b{font-size:15px}
+.mods button.on,.vets button.on{outline:3px solid #b8432a}
+.mods .bonus{color:#8a2a17}
+.vets{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+.vets button{display:flex;gap:8px;align-items:center;text-align:left;text-transform:none;font-variant:normal;letter-spacing:0;padding:6px 10px 6px 6px;background:#faf8f3;color:#141414;border:1px solid #d6d2c8}
+.vets button:hover:not(:disabled){background:#efece4;color:#141414}
+.vets button.on{background:#f3e3dc}
+@media (min-width:901px){header{gap:14px}#stats{gap:6px 12px;font-size:14px}.controls{display:flex;gap:4px}}
