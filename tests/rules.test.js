@@ -199,6 +199,56 @@ test('legacy: notoriety at the end, perks at the start, a veteran carries on', (
   } finally { global.localStorage = { getItem() { return null; }, setItem() {}, removeItem() {} }; }
 });
 
+test('quirks change the dice', () => {
+  fresh();
+  const m = G.hands()[0]; m.traits = []; m.actions.sway = 1; m.actions.prowl = 2; m.harm = 0; m.traumas = [];
+  assert.equal(G.diceFor(m, 'sway'), 1);
+  m.traits = ['Silver-tongued', 'Clumsy'];
+  assert.equal(G.diceFor(m, 'sway'), 2);
+  assert.equal(G.diceFor(m, 'prowl'), 1);
+  assert.equal(G.gainQuirk(m, ['Brawler']), 'Brawler');
+  assert.equal(G.gainQuirk(m, ['Jumpy']), null, 'three quirks at most');
+});
+
+test('the crew bring you problems, and every answer works', () => {
+  for (let i = 0; i < 400; i++) {
+    const S = fresh(); S.cycle = 5; S.coin = i % 7;
+    G.hands().forEach(m => { m.stress = i % 8; m.wins = i % 4; if (i % 3 === 0) m.lastFoe = 'lanterns'; });
+    S.fac.choir.status = -2;
+    const e = G.crewEvent(true);
+    assert.ok(e && e.t && e.choice.length >= 2);
+    const c = e.choice[i % e.choice.length];
+    const t = G.resolveCrewEvent(e, c.k);
+    assert.equal(typeof t, 'string');
+    assert.ok(S.coin >= 0, 'never spends coin you don\'t have: ' + e.t + ' / ' + c.k);
+  }
+});
+
+test('enough good scores make someone Notorious, once', async () => {
+  const S = fresh();
+  const m = G.hands()[0]; m.wins = G.PROMO_AT - 1;
+  S.coin = 0;
+  const j = G.makeJob('rob', S.offers[0].target, null);
+  const assign = G.autoAssign('stealth', [m.id]);
+  await withDice(6, () => G.runHeist(j, 'stealth', assign));
+  assert.deepEqual(S.promos, [m.id]);
+  const k = Object.keys(G.ABILITIES[m.pb])[0];
+  assert.equal(G.promote(m.id, k), true);
+  assert.ok(m.traits.includes(k));
+  assert.equal(G.promote(m.id, Object.keys(G.ABILITIES[m.pb])[1]), false);
+});
+
+test('losing a partner hurts, and leaves a grudge', () => {
+  fresh();
+  const [a, b] = G.hands(); b.traits = []; b.stress = 0;
+  G.makePartners(a, b);
+  a.lastFoe = 'lanterns'; a.harm = 4;
+  G.checkDeaths();
+  assert.equal(b.bond, null);
+  assert.equal(b.stress, 3);
+  assert.ok(b.traits.includes('Grudge') && b.grudge === 'lanterns');
+});
+
 test('crew back from a job can only rest', () => {
   fresh();
   const m = G.hands()[0];

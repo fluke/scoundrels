@@ -33,6 +33,9 @@ async function oneRun() {
     if (s.over) break;
     const e = G.entanglement(); if (e.resolve) e.resolve(Math.random()<0.5?'pay':'refuse');
     if (s.over) break;
+    const ce = G.crewEvent(); if (ce) { const ok = ce.choice.filter(c => !c.dis); G.resolveCrewEvent(ce, pick(ok).k); }
+    while ((s.promos || []).length) { const m = s.crew.find(c => c.id === s.promos[0]); if (!m) { s.promos.shift(); continue; } G.promote(m.id, pick(Object.keys(G.ABILITIES[m.pb]))); }
+    if (s.over) break;
     s.phase='downtime';
     // sensible downtime: rest the spent, then cover the important activities once each
     const free = [];

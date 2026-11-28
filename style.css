@@ -363,3 +363,11 @@ body.coach-docked #modalBox{max-height:100%}
 .vets button:hover:not(:disabled){background:#efece4;color:#141414}
 .vets button.on{background:#f3e3dc}
 @media (min-width:901px){header{gap:14px}#stats{gap:6px 12px;font-size:14px}.controls{display:flex;gap:4px}}
+
+.trait.notorious{background:#3a2a10;color:#f3d48a}
+.quirk{font-style:normal}
+.cevent{display:flex;gap:16px;align-items:flex-start}
+.cefaces{display:flex;gap:6px;flex-shrink:0}
+.cechoices{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.cechoices button{text-align:left}
+@media (max-width:600px){.cevent{flex-direction:column}}
