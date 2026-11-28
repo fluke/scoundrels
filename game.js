@@ -92,6 +92,21 @@ const KINDS = {
   shrine:     { n: 'Shrine',     d: '+1 rep each cycle' },
   watchhouse: { n: 'Watch post', d: 'The Watch\'s. Can\'t be taken.' },
 };
+// a short tagline for the map, and a line for the district panel
+const FLAVOR = {
+  spires:       ['bells & old blood', 'Towers of the founding houses. Bells every hour, and nobody walks here without a reason.'],
+  saltquay:     ['wharves & bonded stores', 'Wharves, bonded stores and fish-gut gutters. Every crate has two manifests.'],
+  gildmoor:     ['banks & velvet', 'Banks, physicks and velvet salons. Money talks quietly here.'],
+  hollowmere:   ['chapels & bone gardens', 'A sunken parish of chapels and bone gardens. The ash never quite settles.'],
+  magistry:     ['courts & ledgers', 'Courts, ledgers and the Watch\'s own house. Everything gets written down, eventually.'],
+  rooksend:     ['tenements & cellars', 'Crooked tenements over flooded cellars. Home, for now.'],
+  lanternside:  ['canals & lamplight', 'Canal houses lit all night. The smugglers keep the lamps burning.'],
+  gutterlights: ['night markets', 'Night markets and smoke dens under strung lanterns. Open till dawn.'],
+  tallowrow:    ['vats & chandlers', 'Rendering vats and candle works. The whole row smells of fat and money.'],
+  cinderhill:   ['foundries & slag', 'Foundries and slag heaps. The sky here glows orange all night.'],
+  fenmarch:     ['reeds & eel farms', 'Reed beds, eel farms and creeks the Watch has never mapped.'],
+  gallowgate:   ['the Pit & the gallows', 'The Pit, the gallows, and the market that grew up around them.'],
+};
 const DIST = {
   spires:       { n: 'the Spires',  x: 330, y: 170,  locs: [['Varrow Manor', 'manor', 'varrow'], ['the Crown Exchange', 'manor', 'varrow'], ['Spirewatch Barracks', 'watchhouse', 'watch']] },
   saltquay:     { n: 'Saltquay',    x: 385, y: 415,  locs: [['Bonded Warehouse Nine', 'warehouse', 'lanterns'], ['the Drowned Rat', 'tavern', 'lanterns'], ['the Fishmarket Fence', 'fence', 'lanterns']] },
@@ -922,6 +937,97 @@ function initUI() {
     view.x = box.x - free.x * k - (free.w * k - box.w) / 2; view.y = box.y - free.y * k - (free.h * k - box.h) / 2;
     applyView();
   }
+  // building styles per district: lot spacing, footprint and height ranges, how full the lots are, and extras
+  const STYLE = {
+    spires:       { sp: [34, 30], w: [14, 20], d: [14, 20], h: [26, 58], fill: .8, spire: .35 },
+    saltquay:     { sp: [56, 30], w: [40, 50], d: [18, 22], h: [9, 14], fill: .85, crates: .3 },
+    gildmoor:     { sp: [40, 36], w: [26, 32], d: [24, 30], h: [18, 26], fill: .85, dome: 1 },
+    hollowmere:   { sp: [36, 32], w: [14, 22], d: [12, 18], h: [10, 18], fill: .55, spire: .12, graves: 1 },
+    magistry:     { sp: [52, 44], w: [36, 44], d: [30, 36], h: [22, 30], fill: .8, plaza: 1 },
+    rooksend:     { sp: [21, 19], w: [12, 16], d: [11, 14], h: [7, 13], fill: .92, crooked: 1 },
+    lanternside:  { sp: [20, 26], w: [11, 14], d: [16, 20], h: [14, 22], fill: .85, lamps: 1 },
+    gutterlights: { sp: [22, 20], w: [12, 17], d: [10, 15], h: [7, 16], fill: .88, stalls: 1, lamps: 1 },
+    tallowrow:    { sp: [48, 36], w: [32, 40], d: [24, 28], h: [12, 16], fill: .85, chimney: .6 },
+    cinderhill:   { sp: [50, 40], w: [34, 42], d: [26, 32], h: [13, 18], fill: .7, chimney: .8, slag: 1 },
+    fenmarch:     { sp: [46, 40], w: [10, 14], d: [9, 12], h: [4, 7], fill: .35, reeds: 1 },
+    gallowgate:   { sp: [24, 21], w: [13, 17], d: [11, 15], h: [7, 12], fill: .85, prison: 1 },
+  };
+  const f1 = n => n.toFixed(1);
+  const P = pts => 'M' + pts.map(p => f1(p[0]) + ' ' + f1(p[1])).join('L') + 'Z';
+  function cityLayer(k) {
+    const I = GEO.info[k], cell = GEO.cells[k], st = STYLE[k], rnd = mulberry(k.length * 7919 + k.charCodeAt(0) * 131 + k.charCodeAt(1));
+    const R = (a, b) => a + rnd() * (b - a);
+    const a = (I.ang * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-Math.sin(a), Math.cos(a)];
+    const pins = I.places, lbl = I.label;
+    // keep lots clear of avenues, pins, the district name and the edge
+    const avenues = I.avenues.map(d => { const r = (d * Math.PI) / 180; return [Math.cos(r), Math.sin(r)]; });
+    const nearAvenue = (p, pad) => avenues.some(([dx, dy]) => Math.abs((p[0] - I.c[0]) * dy - (p[1] - I.c[1]) * dx) < 9 + pad);
+    const edgeDist = p => { let m = 1e9; for (let i = 0; i < cell.length; i++) { const A = cell[i], B = cell[(i + 1) % cell.length], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - A[0] - t * dx, p[1] - A[1] - t * dy)); } return m; };
+    const open = [];                               // open ground: plazas, gardens, fields, yards
+    pins.forEach(p => open.push([p[0], p[1], 30]));
+    open.push([lbl[0], lbl[1] - 8, 0, 120, 26]);   // a box around the district name
+    const extras = [], blds = [];
+    const sq = (c, r) => (Math.abs(c[0] - lbl[0]) < 120 && Math.abs(c[1] - lbl[1] + 8) < 30);
+    const isOpen = c => sq(c) || open.some(o => o[2] && Math.hypot(c[0] - o[0], c[1] - o[1]) < o[2]);
+    // landmark spaces first
+    const spot = (dx, dy) => [I.c[0] + u[0] * dx + v[0] * dy, I.c[1] + u[1] * dx + v[1] * dy];
+    const freeSpot = () => { for (let t = 0; t < 40; t++) { const p = spot(R(-150, 150), R(-110, 110)); if (inside(p, cell) && edgeDist(p) > 50 && !isOpen(p) && !nearAvenue(p, 30)) return p; } return null; };
+    if (st.plaza) { const p = freeSpot(); if (p) { open.push([p[0], p[1], 52]); extras.push('<circle class="plaza" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="46"/>' + prism(p, 6, 6, 46, 0, 'obelisk')); } }
+    if (st.graves) { const p = freeSpot(); if (p) { open.push([p[0], p[1], 58]); let g = '<circle class="garden" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="52"/>'; for (let t = 0; t < 34; t++) { const q = [p[0] + R(-40, 40), p[1] + R(-40, 40)]; if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 44) g += '<path class="grave" d="M' + f1(q[0]) + ' ' + f1(q[1] - 7) + 'v9M' + f1(q[0] - 3) + ' ' + f1(q[1] - 4) + 'h6"/>'; } extras.push(g); } }
+    if (st.slag) for (let n = 0; n < 3; n++) { const p = freeSpot(); if (!p) break; open.push([p[0], p[1], 40]); extras.push('<path class="slag" d="M' + f1(p[0] - 36) + ' ' + f1(p[1] + 12) + ' Q' + f1(p[0]) + ' ' + f1(p[1] - 34) + ' ' + f1(p[0] + 36) + ' ' + f1(p[1] + 12) + 'Z"/>'); }
+    if (st.prison) { const p = freeSpot(); if (p) { open.push([p[0], p[1], 64]); const c = [[-50, -40], [50, -40], [50, 40], [-50, 40]].map(([x, y]) => spot(0, 0) && [p[0] + u[0] * x + v[0] * y, p[1] + u[1] * x + v[1] * y]); extras.push('<path class="yard" d="' + P(c) + '"/>' + wall(c, 14)); blds.push({ c: [p[0], p[1] - 4], w: 30, d: 22, h: 20 }); extras.push(gallows([p[0] + u[0] * 70, p[1] + u[1] * 70 + 40])); } }
+    if (st.dome) { const p = freeSpot(); if (p) { open.push([p[0], p[1], 44]); blds.push({ c: p, w: 46, d: 40, h: 22, dome: true }); } }
+    // the lots
+    const [sx, sy] = st.sp, N = 14;
+    for (let i = -N; i <= N; i++) for (let j = -N; j <= N; j++) {
+      if (rnd() > st.fill) continue;
+      const c = spot(i * sx + R(-2, 2), j * sy + R(-2, 2));
+      if (!inside(c, cell) || edgeDist(c) < 14 || isOpen(c) || nearAvenue(c, Math.max(st.w[1], st.d[1]) / 2)) continue;
+      blds.push({ c, w: R(...st.w), d: R(...st.d), h: R(...st.h), rot: st.crooked ? R(-0.12, 0.12) : 0, spire: rnd() < (st.spire || 0), chimney: rnd() < (st.chimney || 0) });
+      if (st.crates && rnd() < st.crates) { const q = [c[0] + v[0] * (sy / 2), c[1] + v[1] * (sy / 2)]; if (!isOpen(q)) blds.push({ c: q, w: 6, d: 6, h: 5, crate: true }); }
+    }
+    if (st.reeds) for (let t = 0; t < 260; t++) { const p = spot(R(-260, 260), R(-200, 200)); if (inside(p, cell) && !isOpen(p) && edgeDist(p) > 8) extras.push('<path class="reed" d="M' + f1(p[0]) + ' ' + f1(p[1]) + 'l-2 -9M' + f1(p[0] + 3) + ' ' + f1(p[1]) + 'l1 -11M' + f1(p[0] + 6) + ' ' + f1(p[1]) + 'l3 -8"/>'); }
+    if (st.reeds) for (let t = 0; t < 4; t++) { const p = freeSpot(); if (!p) break; const c = [[-40, -22], [40, -22], [40, 22], [-40, 22]].map(([x, y]) => [p[0] + u[0] * x + v[0] * y, p[1] + u[1] * x + v[1] * y]); let f = '<path class="field" d="' + P(c) + '"/>'; for (let r = -16; r <= 16; r += 8) { const A = [p[0] + u[0] * -38 + v[0] * r, p[1] + u[1] * -38 + v[1] * r], B = [p[0] + u[0] * 38 + v[0] * r, p[1] + u[1] * 38 + v[1] * r]; f += '<path class="furrow" d="M' + f1(A[0]) + ' ' + f1(A[1]) + 'L' + f1(B[0]) + ' ' + f1(B[1]) + '"/>'; } extras.unshift(f); }
+    // draw back to front
+    blds.sort((A, B) => A.c[1] - B.c[1]);
+    let out = '', chunk = { w1: '', w2: '', roof: '', ridge: '', top: '' };
+    const flush = () => { out += '<path class="wall2" d="' + chunk.w2 + '"/><path class="wall1" d="' + chunk.w1 + '"/><path class="roof" d="' + chunk.roof + '"/><path class="ridge" d="' + chunk.ridge + '"/>' + chunk.top; chunk = { w1: '', w2: '', roof: '', ridge: '', top: '' }; };
+    blds.forEach((b, n) => { addPrism(chunk, b); if (n % 50 === 49) flush(); });
+    flush();
+    // lamps strung over the streets
+    let lamps = '';
+    if (st.lamps) for (let t = 0; t < 70; t++) { const p = spot(R(-260, 260), R(-200, 200)); if (inside(p, cell) && edgeDist(p) > 10 && nearAvenue(p, 2)) lamps += '<circle class="lamp" cx="' + f1(p[0]) + '" cy="' + f1(p[1]) + '" r="2.6"/>'; }
+    if (st.stalls) for (let t = 0; t < 26; t++) { const p = spot(R(-200, 200), R(-160, 160)); if (inside(p, cell) && edgeDist(p) > 12 && nearAvenue(p, 0) && !isOpen(p)) out += prism(p, 7, 5, 4, 0, 'stall'); }
+    return extras.join('') + out + lamps;
+
+    function corners(b) {
+      const r = b.rot || 0, cu = [u[0] * Math.cos(r) - v[0] * Math.sin(r), u[1] * Math.cos(r) - v[1] * Math.sin(r)], cv = [-cu[1], cu[0]];
+      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [b.c[0] + cu[0] * x * b.w / 2 + cv[0] * y * b.d / 2, b.c[1] + cu[1] * x * b.w / 2 + cv[1] * y * b.d / 2]);
+    }
+    function addPrism(ch, b) {
+      const F = corners(b), h = b.h, up = p => [p[0], p[1] - h];
+      // the signed area tells us which way the corners wind; walls whose outward normal points down the screen are visible
+      const s = Math.sign(polyArea(F)) || 1;
+      for (let e = 0; e < 4; e++) {
+        const A = F[e], B = F[(e + 1) % 4], nx = (B[1] - A[1]) * s, ny = -(B[0] - A[0]) * s;
+        if (ny <= 0) continue;
+        const quad = P([A, B, up(B), up(A)]);
+        if (nx / Math.hypot(nx, ny) > 0.35) ch.w2 += quad; else ch.w1 += quad;
+      }
+      const T = F.map(up);
+      ch.roof += P(T);
+      if (b.crate) return;
+      // a ridge along the long side, for pitched roofs
+      if (!b.spire && !b.dome && b.w > b.d * 1.3) { const m1 = [(T[0][0] + T[3][0]) / 2, (T[0][1] + T[3][1]) / 2], m2 = [(T[1][0] + T[2][0]) / 2, (T[1][1] + T[2][1]) / 2]; ch.ridge += 'M' + f1(m1[0]) + ' ' + f1(m1[1]) + 'L' + f1(m2[0]) + ' ' + f1(m2[1]); }
+      const top = [(T[0][0] + T[2][0]) / 2, (T[0][1] + T[2][1]) / 2];
+      if (b.spire) { const ap = [top[0], top[1] - Math.max(b.w, b.d) * 1.6]; const lo = T.slice().sort((p, q) => q[1] - p[1])[0], lx = T.slice().sort((p, q) => p[0] - q[0])[0], rx = T.slice().sort((p, q) => q[0] - p[0])[0]; ch.top += '<path class="spireL" d="' + P([lx, lo, ap]) + '"/><path class="spireR" d="' + P([lo, rx, ap]) + '"/>'; }
+      if (b.dome) { const r = Math.min(b.w, b.d) * 0.38; ch.top += '<path class="dome" d="M' + f1(top[0] - r) + ' ' + f1(top[1]) + ' A' + f1(r) + ' ' + f1(r * 1.05) + ' 0 0 1 ' + f1(top[0] + r) + ' ' + f1(top[1]) + 'Z"/><path class="domeline" d="M' + f1(top[0]) + ' ' + f1(top[1] - r * 1.05) + 'v-8"/>'; }
+      if (b.chimney) { const q = [top[0] + b.w * 0.25 * u[0], top[1] + b.w * 0.25 * u[1]], ch2 = 26 + b.h * 0.6; ch.top += '<path class="wall1" d="' + P([[q[0] - 3, q[1]], [q[0] + 3, q[1]], [q[0] + 3, q[1] - ch2], [q[0] - 3, q[1] - ch2]]) + '"/><path class="roof" d="' + P([[q[0] - 3, q[1] - ch2], [q[0] + 3, q[1] - ch2], [q[0] + 4, q[1] - ch2 - 3], [q[0] - 2, q[1] - ch2 - 3]]) + '"/>' + '<circle class="smoke" cx="' + f1(q[0] + 5) + '" cy="' + f1(q[1] - ch2 - 12) + '" r="7"/><circle class="smoke" cx="' + f1(q[0] + 13) + '" cy="' + f1(q[1] - ch2 - 24) + '" r="10"/>'; }
+    }
+    function prism(c, w, d, h, rot, cls) { const ch = { w1: '', w2: '', roof: '', ridge: '', top: '' }; addPrism(ch, { c, w, d, h, rot, crate: true }); return '<g class="' + cls + '"><path class="wall2" d="' + ch.w2 + '"/><path class="wall1" d="' + ch.w1 + '"/><path class="roof" d="' + ch.roof + '"/></g>'; }
+    function wall(c, h) { let s = ''; for (let e = 0; e < 4; e++) { const A = c[e], B = c[(e + 1) % 4]; s += '<path class="wall1" d="' + P([A, B, [B[0], B[1] - h], [A[0], A[1] - h]]) + '"/>'; } return s + '<path class="walltop" d="' + P(c.map(p => [p[0], p[1] - h])) + '"/>'; }
+    function gallows(p) { return '<path class="gallows" d="M' + f1(p[0]) + ' ' + f1(p[1]) + 'v-34h18v8M' + f1(p[0]) + ' ' + f1(p[1] - 26) + 'l8 -8"/>'; }
+  }
   function buildMap() {
     let defs = '<defs>';
     defs += '<pattern id="water" width="60" height="22" patternUnits="userSpaceOnUse"><path d="M4 11 q8 -4 16 0 t16 0" fill="none" stroke="#3a3a3a" stroke-width="1.2"/></pattern>';
@@ -938,11 +1044,11 @@ function initUI() {
     for (const [k, I] of Object.entries(GEO.info)) {
       const cell = GEO.cells[k];
       s += '<g class="cell" data-dist="' + k + '"><polygon class="quay" points="' + pts(cell) + '"/>' +
-        '<polygon points="' + pts(cell) + '" fill="url(#blk-' + k + ')"/>' +
         '<g clip-path="url(#clip-' + k + ')">' + I.avenues.map(a => {
           const r = (a * Math.PI) / 180, dx = Math.cos(r) * 900, dy = Math.sin(r) * 900;
           return '<line class="avenue" x1="' + (I.c[0] - dx) + '" y1="' + (I.c[1] - dy) + '" x2="' + (I.c[0] + dx) + '" y2="' + (I.c[1] + dy) + '"/>';
-        }).join('') + '</g>' +
+        }).join('') + '<g class="city">' + cityLayer(k) + '</g></g>' +
+        '<title>' + esc(DIST[k].n + ': ' + FLAVOR[k][1]) + '</title>' +
         '<polygon class="edge" points="' + pts(cell) + '"/></g>';
     }
     s += GEO.bridges.filter(b => b.ok).map(b => '<rect class="bridge" x="' + (b.m[0] - b.len / 2) + '" y="' + (b.m[1] - 7) + '" width="' + b.len + '" height="14" transform="rotate(' + b.ang + ' ' + b.m[0] + ' ' + b.m[1] + ')"/>').join('');
@@ -1001,7 +1107,8 @@ function initUI() {
     svg.setAttribute('viewBox', view.x + ' ' + view.y + ' ' + view.w + ' ' + view.h);
     // how many map units per screen pixel: far out, hide place names and show the district names bigger
     const r = svg.getBoundingClientRect(), k = r.width ? Math.max(view.w / r.width, view.h / r.height) : 1;
-    svg.classList.toggle('far', k > 1.15);
+    svg.classList.toggle('far', k > 1.6);
+    svg.style.setProperty('--k', k.toFixed(3));
   }
   function zoomTo(k) { const svg = $('#mapsvg'), r = svg.getBoundingClientRect(), [x, y] = GEO.info[k].c; const W = window.innerWidth <= 900 ? 900 : 1300, k2 = W / r.width; view.w = W; view.h = r.height * k2; view.x = x - (r.width / 2 + (W === 900 ? 0 : 45)) * k2; view.y = y - (r.height / 2) * k2; applyView(); }
   $('#mapReset').onclick = fitCity;
@@ -1055,11 +1162,13 @@ function initUI() {
     const offerAt = new Set(S.offers.map(o => o.target));
     for (const [k, I] of Object.entries(GEO.info)) {
       s += '<g class="dlabel" data-dist="' + k + '"><text class="dname" x="' + I.label[0] + '" y="' + I.label[1] + '">' + esc(DIST[k].n.toUpperCase()) + '</text>' +
-        (S.dheat[k] ? '<text class="dheat" x="' + I.label[0] + '" y="' + (I.label[1] + 22) + '">' + '▲'.repeat(S.dheat[k]) + '</text>' : '') + '</g>';
+        '<text class="dtag" x="' + I.label[0] + '" y="' + (I.label[1] + 22) + '">' + esc(FLAVOR[k][0]) + '</text>' +
+        (S.dheat[k] ? '<text class="dheat" x="' + I.label[0] + '" y="' + (I.label[1] + 44) + '">' + '▲'.repeat(S.dheat[k]) + '</text>' : '') + '</g>';
       DIST[k].locs.forEach((_, i) => {
         const id = k + '.' + i, [x, y] = I.places[i], o = owner(id), L = LOCS[id], th = threatened[id];
         s += '<g class="pin' + (o === 'you' ? ' mine' : '') + (S.flash.includes(id) ? ' flash' : '') + '" data-loc="' + id + '">' +
           '<title>' + esc(L.n + ' — ' + KINDS[L.kind].n + ': ' + KINDS[L.kind].d + ' — held by ' + fname(o)) + '</title>' +
+          '<circle class="phalo" r="21" cx="' + x + '" cy="' + y + '"/>' +
           (th ? '<circle class="threat" r="19" cx="' + x + '" cy="' + y + '" style="stroke:' + fcolor(th[0]) + '"/>' : '') +
           '<circle class="pdot" r="12" cx="' + x + '" cy="' + y + '" style="fill:' + fcolor(o) + '"/>' +
           (L.kind === 'lair' ? '<text class="pico" x="' + x + '" y="' + (y + 5) + '">⌂</text>' : L.kind === 'watchhouse' ? '<text class="pico" x="' + x + '" y="' + (y + 5) + '">✠</text>' : '') +
@@ -1098,7 +1207,7 @@ function initUI() {
   }
   function placeHTML() {
     const D = DIST[focus];
-    let html = '<div class="small">Local heat ' + clock(S.dheat[focus], 4) + (S.dheat[focus] >= 3 ? ' <span class="trauma">−1d engagement here</span>' : '') + ' · next to ' + near(focus).map(d => DIST[d].n).join(', ') + '</div>';
+    let html = '<div class="flav">' + esc(FLAVOR[focus][1]) + '</div><div class="small">Local heat ' + clock(S.dheat[focus], 4) + (S.dheat[focus] >= 3 ? ' <span class="trauma">−1d engagement here</span>' : '') + ' · next to ' + near(focus).map(d => DIST[d].n).join(', ') + '</div>';
     D.locs.forEach((_, i) => {
       const id = focus + '.' + i, L = LOCS[id], o = owner(id), K = KINDS[L.kind];
       const threats = (S.siege && S.siege.target === id ? clockLine(S.siege.clock, S.siege.max, fcolor('watch'), '<b>The Watch</b> is besieging it', 'danger') : '') +

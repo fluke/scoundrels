@@ -114,19 +114,19 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 #mapsvg{width:100%;height:100%;display:block;cursor:grab;user-select:none}
 #mapsvg.dragging{cursor:grabbing}
 #mapsvg .shore{fill:#cfcbc2;stroke:#9a958b;stroke-width:3;stroke-linejoin:round}
-#mapsvg .quay{fill:#e6e3dc;stroke:#6f6b63;stroke-width:3}
+#mapsvg .quay{fill:#e9e6df;stroke:#6f6b63;stroke-width:3}
 #mapsvg .edge{fill:none;stroke:#57534c;stroke-width:2}
-#mapsvg .avenue{stroke:#f1efe9;stroke-width:9}
+#mapsvg .avenue{stroke:#f6f4ef;stroke-width:14}
 #mapsvg .cell{cursor:pointer}
 #mapsvg .cell:hover .edge{stroke:var(--ink);stroke-width:5}
 #mapsvg .bridge{fill:#ece9e2;stroke:#3a3a3a;stroke-width:2.5}
 #mapsvg .water-label{font:italic 30px var(--body);fill:#8d8a84;letter-spacing:2px;pointer-events:none}
 #mapsvg .focus{fill:none;stroke:var(--red);stroke-width:8;pointer-events:none}
-#mapsvg .move{fill:none;stroke-width:5;stroke-linecap:round;pointer-events:none}
-#mapsvg .move-case{fill:none;stroke:#fbfaf7;stroke-width:10;stroke-linecap:round;opacity:.85;pointer-events:none}
-#mapsvg .move.other{stroke-width:3.5;stroke-dasharray:10 7;opacity:.55}
-#mapsvg .move-case.other{stroke-width:7;opacity:.4}
-#mapsvg .move-case.danger{stroke:var(--red);stroke-width:11;opacity:.9}
+#mapsvg .move{fill:none;stroke-width:max(5px, calc(var(--k, 1) * 4px));stroke-linecap:round;pointer-events:none}
+#mapsvg .move-case{fill:none;stroke:#fbfaf7;stroke-width:max(10px, calc(var(--k, 1) * 8px));stroke-linecap:round;opacity:.9;pointer-events:none}
+#mapsvg .move.other{stroke-width:max(3.5px, calc(var(--k, 1) * 2.5px));stroke-dasharray:10 7;opacity:.6}
+#mapsvg .move-case.other{stroke-width:max(7px, calc(var(--k, 1) * 5px));opacity:.5}
+#mapsvg .move-case.danger{stroke:var(--red);stroke-width:max(11px, calc(var(--k, 1) * 9px));opacity:.95}
 #mapsvg .move.mine{stroke-dasharray:none}
 #mapsvg .onmove.other{opacity:.75}
 #mapsvg .onmove{cursor:pointer}
@@ -236,7 +236,7 @@ header button:hover:not(:disabled){background:var(--red);color:var(--paper)}
 #mapsvg .mclock.danger .ring{stroke:var(--red);stroke-width:4}
 .card.danger{border-left:4px solid var(--red)}
 #mapsvg .mclock{transform-box:fill-box;transform-origin:center}
-#mapsvg.far .mclock{transform:scale(1.25)}
+#mapsvg .mclock{transform:scale(max(1, calc(var(--k, 1) * .6)))}
 
 /* clocks in the panels: a pie and its count, then what it means */
 .cline{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:15px;line-height:1.3}
@@ -266,10 +266,37 @@ body.coach-docked #modalBox{max-height:100%}
 #mapsvg.replaying .move,#mapsvg.replaying .move-case,#mapsvg.replaying .onmove{opacity:.12}
 #mapsvg.replaying .pin{opacity:.55}
 #mapsvg.replaying .pin.flash{opacity:1}
-#mapsvg .hl{fill:none;stroke-width:8;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:hldraw .8s ease-out forwards;pointer-events:none}
-#mapsvg .hl-case{fill:none;stroke:#fbfaf7;stroke-width:15;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:hldraw .8s ease-out forwards;pointer-events:none}
+#mapsvg .hl{fill:none;stroke-width:max(8px, calc(var(--k, 1) * 6px));stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:hldraw .8s ease-out forwards;pointer-events:none}
+#mapsvg .hl-case{fill:none;stroke:#fbfaf7;stroke-width:max(15px, calc(var(--k, 1) * 11px));stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:hldraw .8s ease-out forwards;pointer-events:none}
 @keyframes hldraw{to{stroke-dashoffset:0}}
 #mapsvg .hlring{fill:none;stroke-width:5;animation:hlpulse 1.1s ease-out infinite;pointer-events:none}
 #mapsvg .hlsrc{fill:none;stroke-width:3;stroke-dasharray:4 4;pointer-events:none}
 #mapsvg .hlpair{fill:none;stroke-width:4;opacity:.9;pointer-events:none}
 @keyframes hlpulse{0%{r:18;opacity:1}100%{r:46;opacity:0}}
+
+/* the city: greytone 2.5D buildings */
+#mapsvg .city{pointer-events:none}
+#mapsvg .city .roof{fill:#dcd9d2;stroke:#5e5a53;stroke-width:.8;stroke-linejoin:round}
+#mapsvg .city .wall1{fill:#a6a299;stroke:#5e5a53;stroke-width:.8;stroke-linejoin:round}
+#mapsvg .city .wall2{fill:#858179;stroke:#5e5a53;stroke-width:.8;stroke-linejoin:round}
+#mapsvg .city .ridge{fill:none;stroke:#8f8b82;stroke-width:1.2}
+#mapsvg .city .spireL{fill:#b9b5ac;stroke:#5e5a53;stroke-width:.8}
+#mapsvg .city .spireR{fill:#7a766e;stroke:#5e5a53;stroke-width:.8}
+#mapsvg .city .dome{fill:#c9c5bc;stroke:#5e5a53;stroke-width:1}
+#mapsvg .city .domeline{stroke:#5e5a53;stroke-width:1.5}
+#mapsvg .city .smoke{fill:#6d6a64;opacity:.22}
+#mapsvg .city .plaza{fill:#f3f1ec;stroke:#a9a59c;stroke-width:2;stroke-dasharray:3 4}
+#mapsvg .city .garden{fill:#d2cfc6;stroke:#9c988f;stroke-width:1.5}
+#mapsvg .city .grave{stroke:#6f6b63;stroke-width:1.4;fill:none}
+#mapsvg .city .slag{fill:#7c7871;stroke:#55524c;stroke-width:1}
+#mapsvg .city .yard{fill:#cfccc4}
+#mapsvg .city .walltop{fill:none;stroke:#55524c;stroke-width:3}
+#mapsvg .city .gallows{fill:none;stroke:#2c2b28;stroke-width:3;stroke-linecap:square}
+#mapsvg .city .reed{stroke:#7d7a73;stroke-width:1.2;fill:none}
+#mapsvg .city .field{fill:#dad7ce;stroke:#a19d94;stroke-width:1}
+#mapsvg .city .furrow{stroke:#b3afa6;stroke-width:1.4}
+#mapsvg .city .lamp{fill:#2b2a27;stroke:#f6f4ef;stroke-width:1.5}
+#mapsvg .phalo{fill:#f6f4ef;opacity:.85;pointer-events:none}
+#mapsvg .dtag{font:italic 17px var(--body);text-anchor:middle;stroke-width:5px;fill:#3b3a36;letter-spacing:.5px}
+#mapsvg.far .dtag{display:none}
+.flav{font-style:italic;margin:4px 0 6px;font-size:15px;color:#2e2d2a}
