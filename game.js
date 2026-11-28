@@ -185,16 +185,17 @@ const GEO = (() => {
   const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
   const h = hull(pts).map(([x, y]) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy); return [x + (dx / d) * 200, y + (dy / d) * 175]; });
   const ph = [rng() * 6, rng() * 6, rng() * 6];
-  const coast = [];
-  let s = 0;
-  for (let i = 0; i < h.length; i++) {
-    const a = h[i], b = h[(i + 1) % h.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round(len / 22));
-    const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
-    for (let j = 0; j < n; j++) {
-      const t = j / n; s += len / n;
-      const w = 78 * Math.sin(s / 300 + ph[0]) + 30 * Math.sin(s / 105 + ph[1]) + 10 * Math.sin(s / 31 + ph[2]) + 4 * Math.sin(s / 11) - 14;
-      coast.push([a[0] + (b[0] - a[0]) * t + nx * w, a[1] + (b[1] - a[1]) * t + ny * w]);
-    }
+  // distance from the centre to the hull along a ray
+  const rayHull = th => { const dx = Math.cos(th), dy = Math.sin(th); let best = 0;
+    for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i + 1) % h.length], ex = b[0] - a[0], ey = b[1] - a[1], den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+      const t = ((a[0] - cx) * ey - (a[1] - cy) * ex) / den, u = ((a[0] - cx) * dy - (a[1] - cy) * dx) / den; if (t > 0 && u >= 0 && u <= 1) best = Math.max(best, t); }
+    return best; };
+  const coast = [], NC = 240;
+  for (let i = 0; i < NC; i++) {
+    const th = (i / NC) * Math.PI * 2, s = th * 900;   // s: roughly the distance along the shore
+    const w = 70 * Math.sin(s / 300 + ph[0]) + 28 * Math.sin(s / 105 + ph[1]) + 9 * Math.sin(s / 31 + ph[2]) + 3 * Math.sin(s / 11) - 14;
+    const r = Math.max(120, rayHull(th) + w);
+    coast.push([cx + Math.cos(th) * r, cy + Math.sin(th) * r]);
   }
   if (polyArea(coast) < 0) coast.reverse();
   // district cells: the coast clipped by the bisector with every other district, set back by the water between them
@@ -241,24 +242,35 @@ const GEO = (() => {
     const w = WATER[[a, b].sort().join('|')] || CANAL;
     return { m, ang: (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI, len: 2 * w + 22, ok: inside(m, coast) };
   });
-  const byPair = {};
-  waters.filter(w => w.river).forEach(w => { const a = Math.abs(polyArea(w.p)), c = centroid(w.p), e = (byPair[w.pair] = byPair[w.pair] || { a: 0, x: 0, y: 0 }); e.a += a; e.x += c[0] * a; e.y += c[1] * a; });
-  let course = Object.values(byPair).filter(e => e.a > 3000).map(e => [e.x / e.a, e.y / e.a]).sort((p, q) => p[0] - q[0]);
-  if (course.length >= 2) {
-    const ext = (p, q) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); return [p[0] + ((p[0] - q[0]) / d) * 320, p[1] + ((p[1] - q[1]) / d) * 320]; };
-    course = [ext(course[0], course[1]), ...course, ext(course[course.length - 1], course[course.length - 2])];
-    // a bend between each pair of points
-    const bent = [course[0]];
-    for (let i = 1; i < course.length; i++) {
-      const a = course[i - 1], b = course[i], d = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d, s = (i % 2 ? 1 : -1) * Math.min(16, d * 0.08);
-      bent.push([(a[0] + b[0]) / 2 + nx * s, (a[1] + b[1]) / 2 + ny * s], b);
+  // the shared Voronoi edges between a northern and a southern district, chained west to east
+  const segs = [];
+  for (const a of NORTH_BANK) for (const b of SOUTH_BANK) {
+    const A = pos[a], B = pos[b], d = Math.hypot(B[0] - A[0], B[1] - A[1]), n = [(B[0] - A[0]) / d, (B[1] - A[1]) / d], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
+    const on = region[a].filter(p => Math.abs((p[0] - m[0]) * n[0] + (p[1] - m[1]) * n[1]) < 0.5);
+    const onB = on.filter(p => region[b].some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1));
+    if (onB.length >= 2) segs.push([onB[0], onB[onB.length - 1]]);
+  }
+  const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 2;
+  let course = [];
+  if (segs.length) {
+    const ends = segs.flat(), deg = p => ends.filter(q => same(p, q)).length;
+    let cur = ends.filter(p => deg(p) === 1).sort((p, q) => p[0] - q[0])[0] || ends.slice().sort((p, q) => p[0] - q[0])[0];
+    const left = segs.slice(); course = [cur];
+    while (left.length) {
+      const i = left.findIndex(sg => same(sg[0], cur) || same(sg[1], cur)); if (i < 0) break;
+      const sg = left.splice(i, 1)[0]; cur = same(sg[0], cur) ? sg[1] : sg[0]; course.push(cur);
     }
-    course = bent;
+    // run it out past the coast at both ends
+    const ext = (p, q) => { const d = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + ((p[0] - q[0]) / d) * 90, p[1] + ((p[1] - q[1]) / d) * 90]; };
+    if (course.length >= 2) course = [ext(course[0], course[1]), ...course, ext(course[course.length - 1], course[course.length - 2])];
   }
   // a few rocky islets off the coast, one with a lighthouse
   const islets = [0.06, 0.41, 0.77].map((f, n) => {
     const i = Math.floor(coast.length * f), p = coast[i], dx = p[0] - cx, dy = p[1] - cy, d = Math.hypot(dx, dy), r = 34 + n * 10;
-    const c = [p[0] + (dx / d) * (r + 70), p[1] + (dy / d) * (r + 70)], ir = mulberry(300 + n);
+    let off = r + 70; const at = o => [p[0] + (dx / d) * o, p[1] + (dy / d) * o];
+    // well clear of the shore all round
+    while (off < 600 && coast.some(q => Math.hypot(q[0] - at(off)[0], q[1] - at(off)[1]) < r * 1.3 + 30)) off += 15;
+    const c = at(off), ir = mulberry(300 + n);
     return { c, light: n === 0, p: Array.from({ length: 14 }, (_, j) => { const t = (j / 14) * Math.PI * 2, rr = r * (0.75 + ir() * 0.4); return [c[0] + Math.cos(t) * rr, c[1] + Math.sin(t) * rr * 0.8]; }) };
   });
   const riverPts = [];
@@ -268,7 +280,8 @@ const GEO = (() => {
     for (let t = 0; t < 1; t += 1 / 12) { const u = 1 - t; riverPts.push([u * u * u * p1[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * p2[0], u * u * u * p1[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * p2[1]]); }
   }
   if (course.length) riverPts.push(course[course.length - 1]);
-  return { pos, coast, cells, info, bridges, waters, course, islets, riverPts };
+  const waterMid = pair => { let A = 0, X = 0, Y = 0; waters.filter(w => w.pair === pair).forEach(w => { const a = Math.abs(polyArea(w.p)), c = centroid(w.p); A += a; X += c[0] * a; Y += c[1] * a; }); return A ? [X / A, Y / A] : null; };
+  return { pos, coast, cells, info, bridges, waters, course, islets, riverPts, waterMid };
 })();
 const placePos = id => { const [d, i] = id.split('.'); return GEO.info[d].places[+i]; };
 const STATUS = { '-3': 'At war', '-2': 'Hostile', '-1': 'Wary', '0': 'Neutral', '1': 'Helpful', '2': 'Friendly', '3': 'Allied' };
@@ -1015,7 +1028,7 @@ function initUI() {
     const edgeDist = p => { let m = 1e9; for (let i = 0; i < cell.length; i++) { const A = cell[i], B = cell[(i + 1) % cell.length], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - A[0] - t * dx, p[1] - A[1] - t * dy)); } return m; };
     const rp = GEO.riverPts;
     const riverDist = p => { let m = 1e9; for (let i = 0; i < rp.length - 1; i++) { const A = rp[i], B = rp[i + 1], dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - A[0]) * dx + (p[1] - A[1]) * dy) / L)); m = Math.min(m, Math.hypot(p[0] - A[0] - t * dx, p[1] - A[1] - t * dy)); } return m; };
-    const dry = (p, pad) => inside(p, cell) && edgeDist(p) >= pad && riverDist(p) >= 36 + pad;
+    const dry = (p, pad) => inside(p, cell) && edgeDist(p) >= pad && riverDist(p) >= 42 + pad;
     // every corner of the footprint and the roof (and the tip of a spire) on dry land in this district
     const fits = b => { const F = corners(b), top = b.h + (b.spire ? Math.max(b.w, b.d) * 1.6 : 0) + (b.chimney ? 40 : 0); return F.every(p => dry(p, 5) && dry([p[0], p[1] - top], 5)); };
     const open = [];                               // open ground: plazas, gardens, fields, yards
@@ -1123,14 +1136,25 @@ function initUI() {
         ['24%', '68%'].map(o => '<text class="water-label river-label"><textPath href="#riverpath" startOffset="' + o + '" text-anchor="middle" dominant-baseline="central">T H E   G R E Y   R I V E R</textPath></text>').join('');
     }
     s += GEO.bridges.filter(b => b.ok).map(b => '<rect class="bridge" x="' + (b.m[0] - b.len / 2) + '" y="' + (b.m[1] - 7) + '" width="' + b.len + '" height="14" transform="rotate(' + b.ang + ' ' + b.m[0] + ' ' + b.m[1] + ')"/>').join('');
-    const between = (a, b, label) => { const A = GEO.pos[a], B = GEO.pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; let ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; return '<text class="water-label" text-anchor="middle" transform="translate(' + m[0] + ' ' + (m[1] + 9) + ') rotate(' + ang + ')">' + label + '</text>'; };
-    s += between('spires', 'gildmoor', 'T H E   L A G O O N') + between('cinderhill', 'gallowgate', 'G A L L O W   C U T');
+    const between = (a, b, label) => { const A = GEO.pos[a], B = GEO.pos[b], m = GEO.waterMid([a, b].sort().join('|')) || [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2]; let ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90; if (ang > 90) ang -= 180; if (ang < -90) ang += 180; return '<text class="water-label" text-anchor="middle" transform="translate(' + m[0] + ' ' + (m[1] + 9) + ') rotate(' + ang + ')">' + label + '</text>'; };
+    s += between('saltquay', 'spires', 'T H E   L A G O O N') + between('cinderhill', 'gallowgate', 'G A L L O W   C U T');
     // boats on the river and in the lagoon
     const brng = mulberry(77);
-    [['magistry', 'cinderhill', 0.3], ['rooksend', 'tallowrow', -0.35], ['lanternside', 'fenmarch', 0.2], ['hollowmere', 'gutterlights', -0.2], ['saltquay', 'spires', 0.35], ['gildmoor', 'spires', -0.3], ['magistry', 'gutterlights', 0.4]].forEach(([a, b, t]) => {
-      const A = GEO.pos[a], B = GEO.pos[b], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], ang = (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90;
-      const r = (ang * Math.PI) / 180, off = 90 * t * 2, x = m[0] + Math.cos(r) * off, y = m[1] + Math.sin(r) * off;
-      s += '<g class="boat" transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + (ang + (brng() * 20 - 10)).toFixed(1) + ')"><path d="M-16 0 Q-8 -6 14 -3 L18 0 L14 3 Q-8 6 -16 0Z"/><path class="wake" d="M-20 -2 q-10 -3 -22 -2 M-20 2 q-10 3 -22 2"/></g>';
+    const boat = (x, y, ang) => { s += '<g class="boat" transform="translate(' + x.toFixed(1) + ' ' + y.toFixed(1) + ') rotate(' + (ang + (brng() * 20 - 10)).toFixed(1) + ')"><path d="M-16 0 Q-8 -6 14 -3 L18 0 L14 3 Q-8 6 -16 0Z"/><path class="wake" d="M-20 -2 q-10 -3 -22 -2 M-20 2 q-10 3 -22 2"/></g>'; };
+    // on the river, along its course, alternating sides of the channel
+    const rp = GEO.riverPts;
+    [0.18, 0.37, 0.55, 0.74, 0.88].forEach((f, i) => {
+      const k = Math.floor(rp.length * f), a = rp[k], b = rp[Math.min(rp.length - 1, k + 1)];
+      if (!a || !b) return;
+      const ang = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI, d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, side = i % 2 ? 11 : -11;
+      boat(a[0] - ((b[1] - a[1]) / d) * side, a[1] + ((b[0] - a[0]) / d) * side, ang + (i % 2 ? 180 : 0));
+    });
+    // in the lagoon
+    [['saltquay', 'spires'], ['gildmoor', 'spires']].forEach(([a, b]) => {
+      const m = GEO.waterMid([a, b].sort().join('|')); if (!m) return;
+      const A = GEO.pos[a], B = GEO.pos[b], d = Math.hypot(B[0] - A[0], B[1] - A[1]);
+      // off to one side, clear of the label
+      boat(m[0] - ((B[1] - A[1]) / d) * 120, m[1] + ((B[0] - A[0]) / d) * 120, (Math.atan2(B[1] - A[1], B[0] - A[0]) * 180) / Math.PI + 90);
     });
     $('#map').innerHTML = '<svg id="mapsvg" preserveAspectRatio="xMidYMid meet">' + defs + '<g id="static">' + s + '</g><g id="dyn"></g></svg>';
     fitCity();

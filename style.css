@@ -310,10 +310,10 @@ body.coach-docked #modalBox{max-height:100%}
 
 #mapsvg .embank{fill:#d9d5cc;stroke:#d9d5cc;stroke-width:1}
 #mapsvg .ripples{fill:url(#water);opacity:.9;pointer-events:none}
-#mapsvg .river-bank{fill:none;stroke:#262626;stroke-width:64;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-#mapsvg .river-water{fill:none;stroke:#262626;stroke-width:62;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-#mapsvg .river-current{fill:none;stroke:#555;stroke-width:40;stroke-dasharray:22 30;stroke-linecap:butt;pointer-events:none}
-#mapsvg .river-water.inner{stroke-width:37}
+#mapsvg .river-bank{fill:none;stroke:#262626;stroke-width:78;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#mapsvg .river-water{fill:none;stroke:#262626;stroke-width:76;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#mapsvg .river-current{fill:none;stroke:#555;stroke-width:50;stroke-dasharray:22 30;stroke-linecap:butt;pointer-events:none}
+#mapsvg .river-water.inner{stroke-width:46}
 #mapsvg .islet{stroke-width:2.5}
 #mapsvg .rock{fill:#8f8b82;stroke:#55524c;stroke-width:1}
 #mapsvg .lighthouse .lh-wall{fill:#e9e6df;stroke:#141414;stroke-width:1.5}
