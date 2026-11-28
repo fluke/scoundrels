@@ -18,6 +18,16 @@ const PLAYBOOKS = {
   Spider:  { a: { consort: 2, study: 1, command: 1 }, d: 'a devious mastermind' },
   Whisper: { a: { attune: 2, study: 1, survey: 1 }, d: 'an arcane adept' },
 };
+// each vice has a price and a habit of going wrong, like any good vice
+const VICE_INFO = {
+  Faith:      { at: 'the Chapel of Ash',       cost: 1, d: '1 coin. Sometimes finds a sign (+1 intel); sometimes prays through the night and misses the next cycle.' },
+  Gambling:   { at: 'the Pit Fights',          cost: 0, d: 'Free, but they might lose 2 coin, win 2, or owe the wrong people (+1 heat).' },
+  Luxury:     { at: 'the Velvet Rooms',        cost: 2, d: '2 coin, clears 1 more stress. Sometimes buys something gaudy (−1 coin).' },
+  Obligation: { at: 'their family',            cost: 1, d: '1 coin. Sometimes a favour comes back (+1 rep); sometimes family trouble keeps them away next cycle.' },
+  Pleasure:   { at: 'the Smoke Den',           cost: 1, d: '1 coin. Sometimes makes a scene (+1 heat), or doesn\'t come home and misses the next cycle.' },
+  Stupor:     { at: 'the Drowned Rat',         cost: 1, d: '1 coin. Often still in a haze, missing the next cycle.' },
+  Weird:      { at: 'the Bone Orchard',        cost: 0, d: 'Free. Sometimes they see something (+1 intel); sometimes something follows them home (+2 stress).' },
+};
 const VICES = ['Faith', 'Gambling', 'Luxury', 'Obligation', 'Pleasure', 'Stupor', 'Weird'];
 const TRAUMAS = {
   Cold:     'Sway & Consort −1d',
@@ -38,15 +48,70 @@ const TRAITS = {
 const PASTS = ['a lamplighter', 'a dockhand', 'a disgraced Watch sergeant', 'a chapel orphan', 'a foundry stoker', 'an eel-farmer\'s child', 'a failed law clerk', 'a pit fighter', 'a cardsharp', 'a chandler\'s apprentice', 'an army deserter', 'a gravedigger', 'a pickpocket since six', 'a ruined gentleman', 'a canal smuggler', 'a physick\'s assistant', 'a bell-ringer', 'a debt collector'];
 const LOOKS = ['scarred knuckles', 'a coat far too good for them', 'one clouded eye', 'ink-stained fingers', 'a quiet, unsettling smile', 'burn-marked hands', 'a soft voice in a hard face', 'a notched ear', 'silver rings on every finger', 'a limp they never explain', 'the smell of tallow', 'a habit of chewing liquorice root', 'hair the colour of ash', 'a laugh like a dropped tray'];
 const WANTS = ['wants to buy back their mother\'s house', 'owes House Varrow a debt they won\'t talk about', 'swears they saw something alive in the Lagoon', 'keeps a ledger of every slight', 'is saving for passage out of the city', 'hates the Watch with a cold, quiet hate', 'collects keys to doors they\'ll never open', 'is looking for a sister who vanished in Gallowgate', 'wants their name on a building one day', 'won\'t work on bell-days', 'still sends money to an old teacher', 'thinks the Choir took their brother'];
+// what each class says, and when: going in, a great roll, a failure, getting hurt, under strain, breaking, indulging, joining
 const BARKS = {
-  Cutter:  { good: ['"Next."', '"That\'s one."', '"Stay down."'], bad: ['"Bleeding\'s just a feeling."', '"Bit more of a fight than I wanted."'] },
-  Hound:   { good: ['"Saw them before they saw me."', '"Clean shot."', '"Trail\'s warm."'], bad: ['"Lost them in the fog."', '"Wind took it."'] },
-  Leech:   { good: ['"Told you the mixture was right."', '"Pretty, isn\'t it?"'], bad: ['"That wasn\'t meant to smoke."', '"Step back. Further."'] },
-  Lurk:    { good: ['"Never here."', '"Easy as breathing."', '"Window was open. Ish."'], bad: ['"Floorboard. Of course."', '"Someone\'s awake."'] },
-  Slide:   { good: ['"They\'ll thank us later."', '"Trust me, darling."'], bad: ['"They didn\'t buy it."', '"Smile. Keep walking."'] },
-  Spider:  { good: ['"As planned."'], bad: ['"Adjust."'] },
-  Whisper: { good: ['"The dead agree."', '"It listened."'], bad: ['"It\'s angry now."', '"Something followed me back."'] },
+  Cutter: {
+    start: ['"Let\'s get this over with."', '"Point me at it."', '"Anyone gets in the way, that\'s their problem."'],
+    good: ['"Next."', '"That\'s one."', '"Stay down."', '"Too easy."'],
+    bad: ['"Bit more of a fight than I wanted."', '"He hits back. Noted."', '"Fine. Harder, then."'],
+    hurt: ['"Bleeding\'s just a feeling."', '"I\'ve had worse. Last week."', '"Keep moving, I\'ll catch up."'],
+    strain: ['"My hands won\'t stop shaking."', '"I\'m going to break something. Maybe someone."'],
+    broke: ['"I\'m done. I\'m done with all of it."'],
+    vice: ['"Pour. Don\'t talk."'],
+    join: ['"You need someone hurt? I\'m listening."'] },
+  Hound: {
+    start: ['"Wind\'s right. Let\'s go."', '"I\'ll be on the roof."', '"Count of three. Or don\'t count."'],
+    good: ['"Saw them before they saw me."', '"Clean shot."', '"Trail\'s warm."', '"Got him."'],
+    bad: ['"Lost them in the fog."', '"Wind took it."', '"Damn. Moved at the last second."'],
+    hurt: ['"Winged me. Lucky shot."', '"I can still aim. Mostly."'],
+    strain: ['"Everyone\'s watching me. I can feel it."', '"Too many windows."'],
+    broke: ['"I can\'t see straight any more."'],
+    vice: ['"Quiet. That\'s all I want."'],
+    join: ['"I find things. People, mostly."'] },
+  Leech: {
+    start: ['"Nobody touch the blue one."', '"I brought extra. Just in case."', '"This should be educational."'],
+    good: ['"Told you the mixture was right."', '"Pretty, isn\'t it?"', '"Science."'],
+    bad: ['"That wasn\'t meant to smoke."', '"Step back. Further."', '"Interesting. Bad, but interesting."'],
+    hurt: ['"Ah. That\'s an artery. Probably."', '"I can patch this. Hold the lamp."'],
+    strain: ['"My notes are wrong. All of them."', '"I haven\'t slept. I don\'t need to."'],
+    broke: ['"It all burns, in the end."'],
+    vice: ['"Just a little something to steady the hands."'],
+    join: ['"I can make anything open. Or explode."'] },
+  Lurk: {
+    start: ['"Never here."', '"See you inside."', '"Keep them talking. I\'ll do the rest."'],
+    good: ['"Easy as breathing."', '"Window was open. Ish."', '"They\'ll never know."'],
+    bad: ['"Floorboard. Of course."', '"Someone\'s awake."', '"Not my best work."'],
+    hurt: ['"Caught on the glass. Keep quiet."', '"Don\'t look. It\'s fine."'],
+    strain: ['"Every shadow\'s got someone in it."', '"I keep hearing footsteps."'],
+    broke: ['"I can\'t go back in. I can\'t."'],
+    vice: ['"Nobody asks questions in there."'],
+    join: ['"Doors are suggestions."'] },
+  Slide: {
+    start: ['"Smile, everyone. We belong here."', '"Let me do the talking."', '"Wear the good coat."'],
+    good: ['"They\'ll thank us later."', '"Trust me, darling."', '"And they paid for the privilege."'],
+    bad: ['"They didn\'t buy it."', '"Smile. Keep walking."', '"Tough room."'],
+    hurt: ['"Not the face. Never the face."', '"That was rude."'],
+    strain: ['"Which name am I using tonight?"', '"I\'ve lied so much I forget the truth."'],
+    broke: ['"Nobody believes me. Why would they?"'],
+    vice: ['"Put it on my account. Someone\'s account."'],
+    join: ['"I know everyone worth knowing. Now I know you."'] },
+  Whisper: {
+    start: ['"The dead are restless tonight."', '"Don\'t step on the chalk."', '"Something is waiting for us."'],
+    good: ['"The dead agree."', '"It listened."', '"The veil is thin here."'],
+    bad: ['"It\'s angry now."', '"Something followed me back."', '"That voice wasn\'t mine."'],
+    hurt: ['"The cold is getting in."', '"I saw my own grave."'],
+    strain: ['"They won\'t stop whispering."', '"I can see through the walls. I don\'t want to."'],
+    broke: ['"Let them in. Let them all in."'],
+    vice: ['"Something to drown out the voices."'],
+    join: ['"The ghosts told me to find you."'] },
+  Spider: {
+    start: ['"As planned."', '"Everyone knows their part."'],
+    good: ['"As planned."'], bad: ['"Adjust."'], hurt: ['"Noted."'], strain: ['"Hold it together."'], broke: ['"Not now. Not now."'],
+    vice: ['"Just one. Then back to work."'], join: [''] },
 };
+const bark = (m, kind) => { const B = BARKS[m.pb] && BARKS[m.pb][kind]; return B && B.length ? pick(B).trim() || null : null; };
+// a line in the heist log, from someone, with their face beside it
+function hsay(m, kind) { if (typeof H === 'undefined' || !H) return; const b = bark(m, kind); if (!b) return; H.lines.push({ t: '<i>' + b + '</i>', cls: 'bark', who: m.id }); ui.heistUpdate(); }
 const FROM = ['Saltquay', 'Gildmoor', 'Hollowmere', 'Rook\'s End', 'Lanternside', 'Gutterlights', 'Tallow Row', 'Cinderhill', 'Fenmarch', 'Gallowgate', 'the Spires', 'the Magistry'];
 // a short history for anyone who doesn't have one (old saves too)
 function bio(m) {
@@ -423,8 +488,70 @@ function setStatus(f, v) {
 let logHook = () => {};
 function log(msg) { S.log.unshift('Cycle ' + S.cycle + ' — ' + msg); S.log.length = Math.min(S.log.length, 120); logHook(msg); }
 
-function makeMember(pb) {
-  pb = pb || pick(Object.keys(PLAYBOOKS));
+function bondUp(m) {
+  const others = S.crew.filter(o => o !== m && !o.bond && !o.isYou);
+  if (others.length && rnd() < 0.35) { const o = pick(others); m.bond = o.id; o.bond = m.id; }
+}
+// when the recruiting clock fills: one candidate for each playbook you don't have
+function joinRecruit(i) {
+  const c = (S.candidates || [])[i]; if (!c || hands().length >= 5) { S.candidates = null; return null; }
+  S.candidates = null; S.crew.push(c); bondUp(c); log(c.name + ', a ' + c.pb + ', joins the crew.'); return c;
+}
+// ---- portraits: a low-poly bust lit from the left, dressed by class, coloured per person
+const CLASS_COLORS = {
+  Cutter:  ['#8b2f22', '#6e3b2a', '#7a2431'],
+  Hound:   ['#4f6b3a', '#6b6435', '#3f5e4e'],
+  Leech:   ['#a0782a', '#8a6a3a', '#9b5d2a'],
+  Lurk:    ['#34425a', '#44444f', '#2c4a50'],
+  Slide:   ['#5c3f7a', '#7a3f63', '#4a4a86'],
+  Whisper: ['#2f6a6a', '#3a5a7a', '#2a6050'],
+  Spider:  ['#2e2e2e', '#3e3226', '#26323e'],
+};
+const SKINS = ['#f0d2b6', '#e8c5a0', '#d4a77f', '#b07b55', '#8a5a3b', '#5e3d2a'];
+const HAIRS = ['#1d1a17', '#4a3422', '#7a5a3a', '#b8b2a6', '#8a3a22', '#d9c08a'];
+function shade(hex, f) { const n = parseInt(hex.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(f > 0 ? v + (255 - v) * f : v * (1 + f))))); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); }
+function looks(m) {
+  if (!m.looks) { const r = mulberry(m.id * 7919 + m.name.length); m.looks = { coat: Math.floor(r() * 3), skin: Math.floor(r() * SKINS.length), hair: Math.floor(r() * HAIRS.length) }; }
+  return m.looks;
+}
+function portrait(m, size) {
+  const L = looks(m), coat = (CLASS_COLORS[m.pb] || CLASS_COLORS.Cutter)[L.coat], skin = SKINS[L.skin], hair = HAIRS[L.hair];
+  const P = (pts, fill, extra) => '<polygon points="' + pts + '" fill="' + fill + '"' + (extra || '') + '/>';
+  const lit = c => shade(c, 0.18), dark = c => shade(c, -0.28);
+  let s = '<rect width="100" height="100" fill="' + shade(coat, -0.62) + '"/>' + P('0,100 0,62 100,40 100,100', shade(coat, -0.5));
+  // shoulders and collar
+  s += P('12,100 22,76 50,69 50,100', lit(coat)) + P('50,69 78,76 88,100 50,100', dark(coat)) + P('22,76 12,100 18,100 26,80', shade(coat, 0.32));
+  // neck
+  s += P('43,56 50,56 50,72 43,70', skin) + P('50,56 57,56 57,70 50,72', dark(skin)) + P('42,70 50,84 58,70 50,74', dark(dark(coat)));
+  // head: left half in the light, right half in shade, a darker jaw
+  s += P('50,21 39,25 34,36 36,50 43,59 50,61', lit(skin)) + P('50,21 61,25 66,36 64,50 57,59 50,61', dark(skin)) + P('43,59 50,61 57,59 50,55', shade(skin, -0.38));
+  s += P('50,39 53.5,48 50,48', shade(skin, -0.35));
+  const tired = m.stress >= 6;
+  if (tired) s += P('41,41 47,41 46,43 42,43', shade(skin, -0.45)) + P('53,41 59,41 58,43 54,43', shade(skin, -0.55));
+  const eye = m.pb === 'Whisper' ? '#9ff0e4' : '#141414';
+  s += '<rect x="41.5" y="37" width="5" height="2.6" fill="' + eye + '"/><rect x="53.5" y="37" width="5" height="2.6" fill="' + eye + '"/>';
+  s += P('47,52 53,52 52,53.5 48,53.5', shade(skin, -0.45));
+  // hair
+  s += P('34,36 37,24 50,17 50,27 39,30', hair) + P('66,36 63,24 50,17 50,27 61,30', dark(hair));
+  // dress by class
+  const band = shade(coat, 0.1);
+  if (m.pb === 'Cutter') s += P('34,30 66,30 66,34 34,34', coat) + P('66,31 73,27 72,35', dark(coat)) + '<path d="M40 43 L44 51" stroke="' + shade(skin, 0.45) + '" stroke-width="1.6"/>';
+  if (m.pb === 'Hound') s += P('37,28 39,13 50,11 50,28', lit(hair === HAIRS[3] ? '#4a3a2a' : shade(coat, -0.45))) + P('50,11 61,13 63,28 50,28', shade(coat, -0.6)) + P('37,26 63,26 63,29 37,29', band) + P('22,29 78,29 72,34 28,34', shade(coat, -0.55));
+  if (m.pb === 'Leech') s += P('34,29 66,29 66,33 34,33', '#3a2f24') + '<circle cx="43" cy="30" r="5" fill="#c9a24a" stroke="#5a4520" stroke-width="1.5"/><circle cx="57" cy="30" r="5" fill="#a8842f" stroke="#5a4520" stroke-width="1.5"/><circle cx="42" cy="29" r="1.6" fill="#f3e6bf"/>' + P('40,72 50,86 60,72 60,100 40,100', shade('#d8d2c4', -0.1));
+  if (m.pb === 'Lurk' || m.pb === 'Whisper') {
+    s += P('27,62 30,30 40,15 50,12 50,22 37,34 36,60', lit(coat)) + P('73,62 70,30 60,15 50,12 50,22 63,34 64,60', dark(coat)) + P('36,34 64,34 62,42 38,42', 'rgba(0,0,0,.35)');
+    if (m.pb === 'Lurk') s += P('37,49 63,49 60,62 40,62', shade(coat, -0.35));
+    else s += '<circle cx="50" cy="80" r="4" fill="#9ff0e4"/><circle cx="50" cy="80" r="7" fill="#9ff0e4" opacity=".25"/><path d="M28 90 l4 -6 M72 90 l-4 -6" stroke="#9ff0e4" stroke-width="1.2" opacity=".7"/>';
+  }
+  if (m.pb === 'Slide') s += P('38,24 39,5 50,4 50,24', '#1f1f1f') + P('50,4 61,5 62,24 50,24', '#141414') + P('38,20 62,20 62,23 38,23', band) + P('30,24 70,24 67,27 33,27', '#141414') + P('46,74 50,70 54,74 50,82', '#efece4');
+  if (m.pb === 'Spider') s += P('30,78 38,58 46,70', shade(coat, 0.15)) + P('70,78 62,58 54,70', shade(coat, -0.2)) + '<g fill="none" stroke="#c9a24a" stroke-width="1.3"><circle cx="44" cy="38.5" r="4"/><circle cx="56" cy="38.5" r="4"/><path d="M48 38.5h4M58 92 q-8 -10 -16 0"/></g>';
+  // hurt: a bandage
+  if (m.harm >= 1 && m.harm < 4) s += P('35,33 65,27 66,31 36,37', '#efece4') + (m.harm >= 2 ? '<circle cx="58" cy="30" r="1.8" fill="#b8432a"/>' : '');
+  return '<svg class="portrait" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" aria-hidden="true">' + s + '</svg>';
+}
+const freePlaybooks = () => Object.keys(PLAYBOOKS).filter(p => p !== 'Spider' && !S.crew.some(m => m.pb === p));
+function makeMember(pb, candidate) {
+  pb = pb || pick(freePlaybooks().length ? freePlaybooks() : Object.keys(PLAYBOOKS));
   const actions = {}; ALL_ACTIONS.forEach(a => (actions[a] = 0));
   Object.assign(actions, PLAYBOOKS[pb].a);
   const extra = pick(ALL_ACTIONS); actions[extra] = Math.min(3, actions[extra] + 1);
@@ -434,8 +561,7 @@ function makeMember(pb) {
     traumas: [], traits: [], bond: null, xp: 0, out: false, scores: 0 };
   if (rnd() < 0.6) m.traits.push(pick(Object.keys(TRAITS)));
   bio(m);
-  const others = S.crew.filter(o => !o.bond && !o.isYou);
-  if (others.length && rnd() < 0.35) { const o = pick(others); m.bond = o.id; o.bond = m.id; }
+  if (!candidate) bondUp(m);
   return m;
 }
 const attr = (m, name) => ATTR[name].filter(a => m.actions[a] > 0).length;
@@ -476,8 +602,11 @@ function bestAction(m, actions) {
 function addStress(m, n, onScore) {
   if (n <= 0) return;
   if (onScore && m.traumas.includes('Haunted')) n += 1;
+  const was = m.stress;
   m.stress += n;
+  if (onScore && was < 6 && m.stress >= 6 && m.stress < STRESS_MAX) hsay(m, 'strain');
   if (m.stress >= STRESS_MAX) {
+    if (onScore) hsay(m, 'broke');
     m.stress = 0;
     const t = pick(Object.keys(TRAUMAS).filter(t => !m.traumas.includes(t)));
     m.traumas.push(t); m.out = true;
@@ -752,21 +881,23 @@ function dtTaken(k, f, exceptKey) {
   return Object.entries(S.dt).some(([key, p]) => key !== exceptKey && p && p.k === k && (!['court', 'defend'].includes(k) || p.f === f));
 }
 function dtOK(m, k) {
+  if (m.away) return false;
   if (m.spent && !['vice', 'recover'].includes(k)) return false;
   if (m.harm >= 3 && !['recover', 'vice'].includes(k)) return false;
   if (k === 'recover' && (m.harm === 0 || (!has('infirmary') && !hasUp('surgeon') && S.coin < 1))) return false;
   if (k === 'vice' && m.stress === 0) return false;
   if (k === 'defend' && (m.isYou || !threats().length)) return false;
-  if (k === 'recruit' && hands().length >= 5) return false;
+  if (k === 'recruit' && (hands().length >= 5 || !freePlaybooks().length || S.candidates)) return false;
   return true;
 }
 function dtWhyNot(m, k) {
+  if (m.away) return 'away: ' + m.away;
   if (m.spent && !['vice', 'recover'].includes(k)) return 'back from the job';
   if (m.harm >= 3 && !['recover', 'vice'].includes(k)) return 'too hurt';
   if (k === 'recover') return m.harm === 0 ? 'not hurt' : 'needs 1 coin';
   if (k === 'vice') return 'no stress';
   if (k === 'defend') return m.isYou ? 'the crew does this, not you' : 'nothing under threat';
-  if (k === 'recruit') return 'crew is full';
+  if (k === 'recruit') return S.candidates ? 'choose your recruit first' : 'crew is full';
   return '';
 }
 function runDowntime() {
@@ -784,11 +915,23 @@ function runDowntime() {
     const res = R ? ' (' + showDice(R) + ')' : '';
     switch (plan.k) {
       case 'vice': {
+        const V = VICE_INFO[m.vice] || { at: 'somewhere', cost: 0 };
         const r = roll(Math.min(attr(m, 'insight'), attr(m, 'prowess'), attr(m, 'resolve')));
-        let clear = r.best + (has('tavern') ? 1 : 0) - (m.traumas.includes('Obsessed') ? 1 : 0);
+        let clear = r.best + (has('tavern') ? 1 : 0) - (m.traumas.includes('Obsessed') ? 1 : 0) + (m.vice === 'Luxury' ? 1 : 0);
+        const paid = S.coin >= V.cost; if (paid) S.coin -= V.cost; else clear = Math.floor(clear / 2);
         const over = clear > m.stress; m.stress = Math.max(0, m.stress - clear);
-        if (over) { addHeat(1); lines.push(m.name + ' overindulges in ' + m.vice + ' (' + showDice(r) + ') and makes a scene: stress cleared, +1 heat.'); }
-        else lines.push(m.name + ' indulges in ' + m.vice + ' (' + showDice(r) + '): −' + clear + ' stress.');
+        let t = m.name + ' goes to ' + V.at + ' for ' + m.vice.toLowerCase() + ' (' + showDice(r) + ')' + (V.cost ? (paid ? ', −' + V.cost + ' coin' : ', but can\'t pay and only half-enjoys it') : '') + ': ' + (over ? 'stress cleared' : '−' + clear + ' stress');
+        if (over) { addHeat(1); t += ', but overindulges and makes a scene (+1 heat)'; }
+        // what else happens, sometimes
+        const x = rnd(), away = why => { m.awayNext = why; t += '. ' + why.charAt(0).toUpperCase() + why.slice(1) + ': away next cycle'; };
+        if (m.vice === 'Faith') { if (x < 0.25) { S.intel = Math.min(3, S.intel + 1); t += '. They find a sign (+1 intel)'; } else if (x < 0.35) away('prays through the night'); }
+        if (m.vice === 'Gambling') { if (x < 0.3) { const l = Math.min(2, S.coin); S.coin -= l; t += '. Loses ' + l + ' coin at the tables'; } else if (x < 0.5) { S.coin += 2; t += '. Wins 2 coin'; } else if (x < 0.6) { addHeat(1); t += '. Owes the wrong people (+1 heat)'; } }
+        if (m.vice === 'Luxury' && x < 0.15 && S.coin > 0) { S.coin -= 1; t += '. Buys something gaudy (−1 coin)'; }
+        if (m.vice === 'Obligation') { if (x < 0.25) { S.rep += 1; t += '. A favour comes back (+1 rep)'; } else if (x < 0.35) away('family trouble'); }
+        if (m.vice === 'Pleasure') { if (x < 0.25) { addHeat(1); t += '. Makes a scene (+1 heat)'; } else if (x < 0.35) away('doesn\'t come home'); }
+        if (m.vice === 'Stupor' && x < 0.2) away('still in a haze');
+        if (m.vice === 'Weird') { if (x < 0.25) { S.intel = Math.min(3, S.intel + 1); t += '. They see something (+1 intel)'; } else if (x < 0.4) { m.stress = Math.min(STRESS_MAX - 1, m.stress + 2); t += '. Something follows them home (+2 stress)'; } }
+        const b = bark(m, 'vice'); lines.push(t + '.' + (b ? ' <i>' + b + '</i>' : ''));
         break;
       }
       case 'recover': if (!has('infirmary') && !hasUp('surgeon')) S.coin -= 1; m.harm = Math.max(0, m.harm - 1); m.out = false; lines.push(m.name + ' recovers: ' + (HARM[m.harm] || 'healthy') + '.'); break;
@@ -800,10 +943,10 @@ function runDowntime() {
       case 'recruit': {
         const t = R.best === 6 ? 3 : R.best >= 4 ? 2 : 1;
         S.recruitClock = Math.min(RECRUIT_MAX, (S.recruitClock || 0) + t);
-        if (S.recruitClock >= RECRUIT_MAX && hands().length < 5) {
+        if (S.recruitClock >= RECRUIT_MAX && hands().length < 5 && freePlaybooks().length) {
           S.recruitClock = 0;
-          const n = makeMember(); S.crew.push(n);
-          lines.push(m.name + ' asks around' + res + ' and finds ' + n.name + ', a ' + n.pb + ', who joins the crew.');
+          S.candidates = freePlaybooks().map(pb => makeMember(pb, true));
+          lines.push(m.name + ' asks around' + res + ' and turns up ' + S.candidates.length + ' people willing to join. Choose one.');
         } else lines.push(m.name + ' asks around' + res + ': recruiting ' + S.recruitClock + '/' + RECRUIT_MAX + '.');
         break;
       }
@@ -850,7 +993,7 @@ function newCycle() {
   if (S.coin > purse()) { const lost = S.coin - purse(); S.coin = purse(); log('You can only keep ' + purse() + ' coin hidden; ' + lost + ' goes on drink, bribes and sticky fingers.' + (hasUp('vault') ? '' : ' A vault would hold more.')); }
   Object.keys(S.dheat).forEach(d => (S.dheat[d] = Math.max(0, S.dheat[d] - 1)));
   addHeat(-1); // the city forgets, slowly
-  S.crew.forEach(m => { m.out = m.harm >= 3; m.spent = false; });
+  S.crew.forEach(m => { m.out = m.harm >= 3; m.spent = false; m.away = m.awayNext || false; m.awayNext = false; if (m.away) log(m.name + ' is away this cycle: ' + m.away + '.'); });
   S.offers = genOffers();
   S.phase = 'jobs';
   checkDeaths();
@@ -863,7 +1006,7 @@ const POS = ['controlled', 'risky', 'desperate'];
 // assign: role index -> member id (or null). Older callers may pass an array of ids; they fill roles in order.
 function autoAssign(plan, ids) {
   const roles = PLANS[plan].roles, out = {}, used = new Set();
-  const pool = ids.map(member).filter(m => m && !m.isYou && m.harm < 3);
+  const pool = ids.map(member).filter(m => m && !m.isYou && m.harm < 3 && !m.away);
   roles.forEach((r, i) => {
     const best = pool.filter(m => !used.has(m.id)).sort((a, b) => bestAction(b, r.a).d - bestAction(a, r.a).d)[0];
     out[i] = best ? best.id : null; if (best) used.add(best.id);
@@ -882,6 +1025,7 @@ async function runHeist(job, plan, assign) {
     flashbacks: hasUp('armoury') ? 3 : 2, bonusCoin: 0, heatExtra: plan === 'assault' ? 2 : 0, aborted: false, lines: [] };
   const say = (t, cls) => { H.lines.push({ t, cls }); ui.heistUpdate(); };
   say('You send ' + crew.map(m => m.name.split(' ')[0]).join(', ') + ' against ' + LOCS[job.target].n + ' in ' + DIST[job.district].n + '. The plan: ' + PLANS[plan].n + '. You watch from the shadows.', 'sys');
+  if (crew.length) hsay(pick(crew), 'start');
   await ui.wait();
   const net = approachNet(job, plan);
   H.edge = Math.sign(net);
@@ -921,7 +1065,7 @@ async function runHeist(job, plan, assign) {
       await ui.wait();
       let r = roll(dice); let pushed = false, flashed = false;
       say('&nbsp;&nbsp;' + showDice(r) + ' ' + label(r), cls(r));
-      if ((r.best === 6 || r.best <= 3) && BARKS[m.pb] && rnd() < 0.6) say('&nbsp;&nbsp;<i>' + m.name.split(' ')[0] + ': ' + pick(BARKS[m.pb][r.best === 6 ? 'good' : 'bad']) + '</i>', 'bark');
+      if ((r.best === 6 || r.best <= 3) && rnd() < 0.6) hsay(m, r.best === 6 ? 'good' : 'bad');
       while (r.best <= 3) {
         if (m.traits.includes('Lucky') && !m.luckUsed) { m.luckUsed = true; r = roll(dice); say('&nbsp;&nbsp;Lucky! Reroll: ' + showDice(r) + ' ' + label(r), cls(r)); continue; }
         const opts = [];
@@ -977,7 +1121,7 @@ async function consequence(m, say) {
       say('&nbsp;&nbsp;' + m.name + ' resists ' + showDice(r) + ': ' + cost + ' stress.', 'sys');
       if (m.out) say('&nbsp;&nbsp;' + m.name + ' is out of the score.', 'r1');
     }
-    if (lvl > 0) { addHarm(m, lvl); say('&nbsp;&nbsp;' + m.name + ' is hurt: ' + HARM[m.harm] + '.', 'r1'); if (m.harm >= 3) say('&nbsp;&nbsp;' + m.name + ' is out of the score.', 'r1'); }
+    if (lvl > 0) { addHarm(m, lvl); say('&nbsp;&nbsp;' + m.name + ' is hurt: ' + HARM[m.harm] + '.', 'r1'); if (m.harm < 4) hsay(m, 'hurt'); if (m.harm >= 3) say('&nbsp;&nbsp;' + m.name + ' is out of the score.', 'r1'); }
   };
   if (c === 'stress1' || c === 'stress2') { const n = Math.max(0, (c === 'stress1' ? 1 : 2) - cool); addStress(m, n, true); say('&nbsp;&nbsp;The nerves bite: ' + m.name + ' +' + n + ' stress.', 'r4'); if (m.out) say('&nbsp;&nbsp;' + m.name + ' is out of the score.', 'r1'); }
   else if (c === 'heat1') { H.heatExtra++; say('&nbsp;&nbsp;Someone saw a face: +1 heat.', 'r4'); }
@@ -1056,11 +1200,11 @@ function initUI() {
     const dt = S.phase === 'downtime' ? (m.spent ? '<div class="small spent">Back from the job: can only rest (vice or recover).</div>' : '') + slot(String(m.id)) + (m.isYou ? slot('b' + m.id) : '') : '';
     return '<div class="card member' + (m.isYou ? ' you' : '') + '">' +
       (m.isYou ? '<div class="youbar">You — the Spider</div><div class="small"><i>You don\'t go on jobs. You plan them, pay for flashbacks with your own nerve, and take the fall when it counts. Two downtime actions.</i></div>' : '') +
-      '<div class="mhead"><b>' + esc(m.name) + '</b><span class="pb">' + m.pb + '</span></div>' +
-      (() => { const b = bio(m); return '<div class="bio">' + esc(cap(b.past)) + ' from ' + esc(b.from) + '. ' + esc(cap(b.look)) + '; ' + esc(b.want) + '.</div>'; })() +
+      '<div class="mtop">' + portrait(m, 58) + '<div class="mtxt"><div class="mhead"><b>' + esc(m.name) + '</b><span class="pb">' + m.pb + '</span></div>' +
+      (() => { const b = bio(m); return '<div class="bio">' + esc(cap(b.past)) + ' from ' + esc(b.from) + '. ' + esc(cap(b.look)) + '; ' + esc(b.want) + '.</div></div></div>'; })() + (m.away ? '<div class="small away">Away this cycle: ' + esc(m.away) + '.</div>' : '') +
       '<div class="small">' + top + '</div>' +
       '<div class="row"><span>Stress ' + pips(m.stress, STRESS_MAX) + '</span><span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span></div>' +
-      '<div class="small">Vice: ' + m.vice + ' · XP ' + m.xp + '/4' +
+      '<div class="small">Vice: <span class="vice" title="' + esc((VICE_INFO[m.vice] || {}).d || '') + '">' + m.vice + '</span> · XP ' + m.xp + '/4' +
       m.traits.map(t => ' · <span class="trait" title="' + TRAITS[t] + '">' + t + '</span>').join('') + bond +
       m.traumas.map(t => ' · <span class="trauma" title="' + TRAUMAS[t] + '">' + t + '</span>').join('') + '</div>' + dt + '</div>';
   }
@@ -1444,7 +1588,7 @@ function initUI() {
       html = '<div class="row"><b>Cycle ' + S.cycle + ': the city moves</b><span class="small">Each faction pushes its scheme.</span></div>';
     } else if (S.phase === 'downtime') {
       const set = Object.keys(S.dt).length, slots = S.crew.length + (spider() ? 1 : 0);
-      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="lairBtn">The lair (' + Object.keys(S.ups || {}).length + '/' + Object.keys(UPGRADES).length + ')</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
+      html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span>' + (S.candidates ? '<button id="pickRecruit">Choose a recruit</button> ' : '') + '<button id="lairBtn">The lair (' + Object.keys(S.ups || {}).length + '/' + Object.keys(UPGRADES).length + ')</button> <button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
         '<div class="small">Pick an action on each crew card (you get two). Court factions to buy friends; gather info to make the next job easier.</div>' +
         (threats().length ? '<div class="threats"><b>Under threat:</b> ' + threats().map(x => {
           const on = Object.entries(S.dt).filter(([k, p]) => p && p.k === 'defend' && p.f === x.loc).map(([k]) => member(+String(k).replace('b', '')));
@@ -1454,8 +1598,18 @@ function initUI() {
     }
     $('#phase').innerHTML = html;
     const lb = $('#lairBtn'); if (lb) lb.onclick = openLair;
+    const pr = $('#pickRecruit'); if (pr) pr.onclick = () => chooseRecruit();
     $('#phase').querySelectorAll('[data-defend]').forEach(b => (b.onclick = () => { const m = defender(b.dataset.defend); if (m) { S.dt[m.id] = { k: 'defend', f: b.dataset.defend }; save(); render(); } }));
     const rb = $('#replayTurn'); if (rb) rb.onclick = replayTurn;
+  }
+  function chooseRecruit(then) {
+    const C = S.candidates || [];
+    openModal('<h3>Someone new</h3><p class="small">Word got around. These are willing to throw in with you — pick one. The others go back to their own troubles.</p><div class="cands">' +
+      C.map((c, i) => { const b = bio(c), top = ALL_ACTIONS.filter(a => c.actions[a] > 0).sort((a, z) => c.actions[z] - c.actions[a]).map(a => cap(a) + ' ' + dots(c.actions[a])).join(' · '), j = bark(c, 'join');
+        return '<div class="cand">' + portrait(c, 96) + '<div><div class="mhead"><b>' + esc(c.name) + '</b><span class="pb">' + c.pb + '</span></div><div class="small">' + esc(PLAYBOOKS[c.pb].d) + '</div>' +
+          '<div class="bio">' + esc(cap(b.past)) + ' from ' + esc(b.from) + '. ' + esc(cap(b.look)) + '; ' + esc(b.want) + '.</div>' + (j ? '<div class="small"><i>' + esc(j) + '</i></div>' : '') +
+          '<div class="small">' + top + '</div><div class="small">Vice: ' + c.vice + (c.traits.length ? ' · ' + c.traits.join(', ') : '') + '</div><button data-pickc="' + i + '" class="go">Take ' + esc(first(c)) + '</button></div></div>'; }).join('') + '</div>');
+    box.querySelectorAll('[data-pickc]').forEach(b => (b.onclick = () => { joinRecruit(+b.dataset.pickc); save(); closeModal(); render(); if (then) then(); }));
   }
   function openLair() {
     const draw = () => {
@@ -1636,7 +1790,7 @@ function initUI() {
           const cur = member(assign[i]);
           return '<div class="roleRow"><div><b>' + r.n + '</b><div class="small">' + r.a.map(cap).join(' / ') + '</div></div>' +
             '<select data-role="' + i + '"><option value="">— nobody (someone steps in at −1d) —</option>' +
-            hands().map(m => { const b = bestAction(m, r.a); return '<option value="' + m.id + '" ' + (cur === m ? 'selected' : '') + ' ' + (m.harm >= 3 ? 'disabled' : '') + '>' + esc(m.name) + ' — ' + b.d + 'd ' + cap(b.a) + (m.stress ? ', stress ' + m.stress : '') + (m.harm ? ', ' + HARM[m.harm] : '') + '</option>'; }).join('') +
+            hands().map(m => { const b = bestAction(m, r.a); return '<option value="' + m.id + '" ' + (cur === m ? 'selected' : '') + ' ' + (m.harm >= 3 || m.away ? 'disabled' : '') + '>' + esc(m.name) + (m.away ? ' (away)' : '') + ' — ' + b.d + 'd ' + cap(b.a) + (m.stress ? ', stress ' + m.stress : '') + (m.harm ? ', ' + HARM[m.harm] : '') + '</option>'; }).join('') +
             '</select><span class="dice">' + (cur ? Math.max(0, bestAction(cur, r.a).d + Math.sign(approachNet(j, plan))) + 'd' : '—') + '</span></div>';
         }).join('') + '</div>' +
         '<p class="small">Whoever goes can only rest in the next downtime.</p>' +
@@ -1671,8 +1825,8 @@ function initUI() {
       '<div class="small">Flashbacks left: ' + H.flashbacks + ' · Gear: ' + S.gear + '</div><h2>Obstacles</h2>' +
       H.obstacles.map((o, i) => '<div class="obs ' + (o.done ? 'done' : i === H.cur ? 'cur' : '') + '">' + o.n + '</div>').join('') +
       (spider() ? '<h2>You</h2><div class="small"><b>' + first(spider()) + '</b> ' + pips(spider().stress, STRESS_MAX) + '</div>' : '') +
-      '<h2>Crew</h2>' + H.crew.map(m => '<div class="small"><b>' + first(m) + '</b> <i>' + PLANS[H.plan].roles.filter((r, i) => H.assign[i] === m.id).map(r => r.n).join(', ') + '</i> ' + pips(m.stress, STRESS_MAX) + ' <span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span>' + (m.out ? ' <span class="trauma">out</span>' : '') + '</div>').join('');
-    const hl = $('#hlog'); hl.innerHTML = H.lines.map(l => '<div class="' + (l.cls || '') + '">' + l.t + '</div>').join(''); hl.scrollTop = hl.scrollHeight;
+      '<h2>Crew</h2>' + H.crew.map(m => '<div class="small hcrew">' + portrait(m, 30) + '<b>' + first(m) + '</b> <i>' + PLANS[H.plan].roles.filter((r, i) => H.assign[i] === m.id).map(r => r.n).join(', ') + '</i> ' + pips(m.stress, STRESS_MAX) + ' <span class="harm' + Math.min(3, m.harm) + '">' + (HARM[m.harm] || '') + '</span>' + (m.out ? ' <span class="trauma">out</span>' : '') + '</div>').join('');
+    const hl = $('#hlog'); hl.innerHTML = H.lines.map(l => { const w = l.who && member(l.who); return '<div class="' + (l.cls || '') + '">' + (w ? portrait(w, 30) + '<b>' + esc(first(w)) + ':</b> ' : '') + l.t + '</div>'; }).join(''); hl.scrollTop = hl.scrollHeight;
   };
   async function startHeist(j, plan, ids) {
     fast = false;
@@ -1716,7 +1870,7 @@ function initUI() {
     const lines = runDowntime();
     if (S.over) return showEnd();
     openModal('<h3>Downtime</h3><div class="small">' + (lines.join('<br>') || 'Nobody did much.') + '</div><p><button id="watch" class="go">Watch the city move</button></p>');
-    $('#watch').onclick = () => { playFactionTurn(); coach.on('watch'); };
+    $('#watch').onclick = () => { const go = () => { playFactionTurn(); coach.on('watch'); }; if (S.candidates) chooseRecruit(go); else go(); };
     render();
   }
   async function playFactionTurn() {
@@ -1805,4 +1959,4 @@ function initUI() {
   coach.maybeStart();
 }
 
-if (typeof module !== 'undefined') module.exports = { gearMax, UPGRADES, buyUpgrade, purse, upkeep, hasUp, bio, approachNet, approachMods, DEFENCES, PLACE_MODS, get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { portrait, looks, joinRecruit, freePlaybooks, VICE_INFO, BARKS, bark, gearMax, UPGRADES, buyUpgrade, purse, upkeep, hasUp, bio, approachNet, approachMods, DEFENCES, PLACE_MODS, get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };

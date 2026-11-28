@@ -54,7 +54,7 @@ async function oneRun() {
     wants.push({k:'info'},{k:'hustle'},{k:'acquire'},{k:'court',f:pick(G.players())},{k:'train'});
     for (const w of wants) { const i = free.findIndex(sl => G.dtOK(sl[0], w.k)); if (i < 0) continue; const [m, key] = free.splice(i, 1)[0]; s.dt[key] = w; }
     { const ks = Object.keys(G.UPGRADES).sort((a, b) => G.UPGRADES[a].coin - G.UPGRADES[b].coin); for (const k of SMART ? ks : [pick(ks)]) if (!G.hasUp(k) && s.coin - G.UPGRADES[k].coin >= G.upkeep()) G.buyUpgrade(k); }
-    G.runDowntime(); if (s.over) break;
+    G.runDowntime(); if (s.candidates) G.joinRecruit(0); if (s.over) break;
     G.factionTurn(); if (s.over) break;
     G.newCycle();
   }

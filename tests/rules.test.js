@@ -124,8 +124,15 @@ test('recruiting is a 6-clock filled in downtime; someone joins when it fills', 
   assert.equal(S.crew.length, before);
   S.dt = { [m.id]: { k: 'recruit' } };
   withDice(2, () => G.runDowntime());
-  assert.equal(S.crew.length, before + 1, 'someone joins at 6/6');
   assert.equal(S.recruitClock, 0);
+  // you choose from the playbooks you don't have yet
+  const have = S.crew.map(c => c.pb);
+  assert.deepEqual(S.candidates.map(c => c.pb).sort(), G.freePlaybooks().sort());
+  assert.ok(S.candidates.every(c => !have.includes(c.pb)));
+  const pb = S.candidates[0].pb;
+  G.joinRecruit(0);
+  assert.equal(S.crew.length, before + 1, 'someone joins at 6/6');
+  assert.equal(S.crew.filter(c => c.pb === pb).length, 1);
 });
 
 test('plans are weighed against the owner and the place, and the owner learns', () => {
@@ -156,6 +163,13 @@ test('coin over the purse is lost at the end of the cycle; lair upgrades cost co
 test('every crew member has a history', () => {
   fresh();
   for (const m of G.S.crew) { const b = G.bio(m); assert.ok(b.past && b.from && b.look && b.want); }
+});
+
+test('every class has something to say in each situation, and a face', () => {
+  fresh();
+  for (const pb of ['Cutter', 'Hound', 'Leech', 'Lurk', 'Slide', 'Whisper'])
+    for (const k of ['start', 'good', 'bad', 'hurt', 'strain', 'broke', 'vice', 'join']) assert.ok(G.BARKS[pb][k].length, pb + ' ' + k);
+  for (const m of G.S.crew) assert.match(G.portrait(m, 50), /^<svg/);
 });
 
 test('crew back from a job can only rest', () => {

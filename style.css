@@ -333,3 +333,15 @@ body.coach-docked #modalBox{max-height:100%}
 .ups .up{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:6px 8px;border:1px solid #d6d2c8;background:#faf8f3}
 .ups .up.owned{background:#e9e6df;opacity:.8}
 .bark{color:#55524c}
+.mtop{display:flex;gap:10px;align-items:flex-start}
+.mtop .mtxt{flex:1;min-width:0}
+.portrait{flex:none;border:2px solid #141414;background:#222;display:block}
+.hcrew{display:flex;align-items:center;gap:6px;margin:3px 0}
+.hcrew .portrait,#hlog .portrait{border-width:1px}
+#hlog .bark{display:flex;align-items:center;gap:6px;margin:4px 0 4px 12px;color:#3a3833}
+#hlog .bark b{font-style:normal}
+.cands{display:grid;gap:10px;margin-top:8px}
+.cand{display:flex;gap:12px;padding:10px;border:1px solid #d6d2c8;background:#faf8f3}
+.cand .go{margin-top:6px}
+.away{color:#8a2a17;font-style:italic}
+.vice{border-bottom:1px dotted #8f8b82;cursor:help}
