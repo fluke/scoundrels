@@ -722,6 +722,15 @@ function dtOK(m, k) {
   if (k === 'recruit' && hands().length >= 5) return false;
   return true;
 }
+function dtWhyNot(m, k) {
+  if (m.spent && !['vice', 'recover'].includes(k)) return 'back from the job';
+  if (m.harm >= 3 && !['recover', 'vice'].includes(k)) return 'too hurt';
+  if (k === 'recover') return m.harm === 0 ? 'not hurt' : 'needs 1 coin';
+  if (k === 'vice') return 'no stress';
+  if (k === 'defend') return m.isYou ? 'the crew does this, not you' : 'nothing under threat';
+  if (k === 'recruit') return 'crew is full';
+  return '';
+}
 function runDowntime() {
   const lines = [];
   const jobs = [];
@@ -998,7 +1007,7 @@ function initUI() {
     const slot = key => {
       const plan = S.dt[key] || {};
       return '<div class="dt"><select data-dt="' + key + '"><option value="">— no action —</option>' +
-        Object.entries(DT).map(([k, A]) => { const taken = ONCE.includes(k) && dtTaken(k, null, key); return '<option value="' + k + '" ' + (plan.k === k ? 'selected' : '') + ' ' + (dtOK(m, k) && !taken ? '' : 'disabled') + '>' + A.n + (taken ? ' (someone\'s on it)' : '') + '</option>'; }).join('') + '</select>' +
+        Object.entries(DT).map(([k, A]) => { const taken = ONCE.includes(k) && dtTaken(k, null, key); return '<option value="' + k + '" ' + (plan.k === k ? 'selected' : '') + ' ' + (dtOK(m, k) && !taken ? '' : 'disabled') + '>' + A.n + (taken ? ' (someone\'s on it)' : !dtOK(m, k) ? ' (' + dtWhyNot(m, k) + ')' : '') + '</option>'; }).join('') + '</select>' +
         (plan.k === 'defend' ? ' <select data-dtf="' + key + '">' + threats().map(x => { const taken = dtTaken('defend', x.loc, key); return '<option value="' + x.loc + '" ' + (plan.f === x.loc ? 'selected' : '') + ' ' + (taken ? 'disabled' : '') + '>' + esc(LOCS[x.loc].n) + ' vs ' + esc(FACTIONS[x.f].short) + ' ' + x.g.clock + '/' + x.g.max + (taken ? ' (taken)' : '') + '</option>'; }).join('') + '</select>' : '') +
         (plan.k === 'court' ? ' <select data-dtf="' + key + '">' + ['watch'].concat(players()).map(f => { const taken = dtTaken('court', f, key); return '<option value="' + f + '" ' + (plan.f === f ? 'selected' : '') + ' ' + (taken ? 'disabled' : '') + '>' + esc(FACTIONS[f].short) + (taken ? ' (taken)' : '') + '</option>'; }).join('') + '</select>' : '') +
         (plan.k ? '<div class="small">' + DT[plan.k].d + (DT[plan.k].a ? ' · ' + DT[plan.k].a.map(cap).join('/') : '') + (m.isYou && plan.k === 'court' ? ' · +1d: your web of contacts' : '') + '</div>' : '') + '</div>';
@@ -1394,10 +1403,19 @@ function initUI() {
     } else if (S.phase === 'downtime') {
       const set = Object.keys(S.dt).length, slots = S.crew.length + (spider() ? 1 : 0);
       html = '<div class="row"><b>Cycle ' + S.cycle + ': downtime</b><span><button id="endDT" class="go">End downtime (' + set + '/' + slots + ') → the city moves</button></span></div>' +
-        '<div class="small">Pick an action on each crew card (you get two). Court factions to buy friends; gather info to make the next job easier.</div>';
+        '<div class="small">Pick an action on each crew card (you get two). Court factions to buy friends; gather info to make the next job easier.</div>' +
+        (threats().length ? '<div class="threats"><b>Under threat:</b> ' + threats().map(x => {
+          const on = Object.entries(S.dt).filter(([k, p]) => p && p.k === 'defend' && p.f === x.loc).map(([k]) => member(+String(k).replace('b', '')));
+          return '<span class="threat">' + esc(LOCS[x.loc].n) + ' — ' + esc(x.f === 'watch' ? 'the Watch' : FACTIONS[x.f].short) + ' ' + x.g.clock + '/' + x.g.max + ' ' +
+            (on.length ? '<i>' + esc(on.map(first).join(', ')) + ' defending</i>' : defender(x.loc) ? '<button data-defend="' + x.loc + '">Defend</button>' : '<i>nobody free to defend</i>') + '</span>';
+        }).join('') + '</div>' : '');
     }
     $('#phase').innerHTML = html;
+    $('#phase').querySelectorAll('[data-defend]').forEach(b => (b.onclick = () => { const m = defender(b.dataset.defend); if (m) { S.dt[m.id] = { k: 'defend', f: b.dataset.defend }; save(); render(); } }));
     const rb = $('#replayTurn'); if (rb) rb.onclick = replayTurn;
+  }
+  function defender(loc) {
+    return hands().filter(m => dtOK(m, 'defend') && !(S.dt[m.id] && S.dt[m.id].k)).sort((a, b) => bestAction(b, DT.defend.a).d - bestAction(a, DT.defend.a).d)[0] || null;
   }
   function renderLog() { $('#log').innerHTML = S.log.slice(0, 40).map(l => '<div>' + esc(l) + '</div>').join(''); }
   function render() { renderStats(); renderCrew(); renderMap(); renderSide(); renderPhase(); }

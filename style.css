@@ -325,3 +325,6 @@ body.coach-docked #modalBox{max-height:100%}
 .plans .pm{font-size:11px;padding:0 4px;margin-left:3px;border-radius:2px;color:#fff}
 .plans .pm.up{background:#4f7f3c}.plans .pm.down{background:#b8432a}
 .defence{margin:6px 0 4px;padding:6px 8px;background:rgba(0,0,0,.05);border-left:3px solid #141414}
+.threats{margin-top:6px;font-size:14px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+.threats .threat{display:inline-flex;gap:6px;align-items:center;color:#8a2a17}
+.threats .threat button{padding:2px 8px;font-size:12px}
