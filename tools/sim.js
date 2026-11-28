@@ -6,7 +6,17 @@
 global.localStorage = { getItem() { return null; }, setItem() {}, removeItem() {} };
 const G = require('../game.js');
 const pick = a => a[Math.floor(Math.random() * a.length)];
-let SMART = true;
+let SMART = true, PLAN = 'smart';
+// how good the crew is at a plan: the best dice each role gets from whoever autoAssign puts there
+const crewFit = (plan, ids) => { const a = G.autoAssign(plan, ids), P = G.PLANS[plan]; return P.roles.reduce((s, r, i) => { const m = G.S.crew.find(c => c.id === a[i]); return s + (m ? Math.max(...r.a.map(x => m.actions[x] || 0)) : -1); }, 0); };
+// smart: weighs the target's defences against the crew; spam: always the plan the crew is best at; weak: the old bot, the job's weakness
+const choosePlan = (j, ids) => {
+  const plans = Object.keys(G.PLANS);
+  if (!SMART) return plans[Math.floor(Math.random() * plans.length)];
+  if (PLAN === 'weak') return j.weak;
+  const score = p => crewFit(p, ids) + (PLAN === 'smart' ? 2 * G.approachNet(j, p) : 0);
+  return plans.slice().sort((a, b) => score(b) - score(a))[0];
+};
 
 async function oneRun() {
   G.newRun(); const S=()=>G.S; let guard=0, wars=0, framed=0;
@@ -18,7 +28,7 @@ async function oneRun() {
       const cl = Object.entries(G.claims()).filter(([id,c])=>G.S.loc[id].owner!=='you').sort((a,b)=>b[1].clock-a[1].clock)[0];
       if (cl && (SMART ? s.coin>=2 || !s.offers.some(o=>o.type==='rob') : Math.random()<0.5)) { const own = s.offers.find(o=>o.target===cl[0]); j = own || G.makeJob('seize', cl[0], null); }
       const ids = G.hands().filter(m=>m.harm<3).slice(0,3).map(m=>m.id);
-      if (ids.length && j) await G.runHeist(j, j.weak, ids);
+      if (ids.length && j) await G.runHeist(j, choosePlan(j, ids), ids);
     }
     if (s.over) break;
     const e = G.entanglement(); if (e.resolve) e.resolve(Math.random()<0.5?'pay':'refuse');
@@ -57,7 +67,7 @@ async function simulate(runs = 300, smart = true) {
   const avg = k => +(res.reduce((a, r) => a + r[k], 0) / res.length).toFixed(1);
   return { runs, by, cycles: avg('cycles'), turf: avg('turf'), seized: avg('seized'), lostToFactions: avg('lost'), results: res };
 }
-module.exports = { simulate };
+module.exports = { simulate, setPlan: p => (PLAN = p) };
 
 if (require.main === module) {
   (async () => {

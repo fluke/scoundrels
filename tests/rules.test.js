@@ -128,6 +128,19 @@ test('recruiting is a 6-clock filled in downtime; someone joins when it fills', 
   assert.equal(S.recruitClock, 0);
 });
 
+test('plans are weighed against the owner and the place, and the owner learns', () => {
+  const S = fresh();
+  // the Gutter Kings' tavern: they're ready for assault, soft against stealth; a tavern favours social, not stealth
+  const J = G.makeJob('rob', 'rooksend.1', null);
+  assert.equal(G.approachNet(J, 'assault'), -1);
+  assert.equal(G.approachNet(J, 'stealth'), 0);
+  assert.equal(G.approachNet(J, 'social'), 1);
+  // used against them this cycle: next cycle they've half-learned it
+  S.fac.kings.seen = { social: 2 };
+  G.newCycle();
+  assert.equal(G.approachNet(J, 'social'), 0);
+});
+
 test('crew back from a job can only rest', () => {
   fresh();
   const m = G.hands()[0];

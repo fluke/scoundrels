@@ -61,6 +61,36 @@ const PLANS = {
     { n: 'Hand', a: ['finesse', 'sway'], obs: ['Arrange the switch', 'Plant the evidence', 'Slip the note'] }] },
 };
 Object.values(PLANS).forEach(P => (P.hint = P.roles.map(r => r.n + ' (' + r.a.map(a => a[0].toUpperCase() + a.slice(1)).join('/') + ')').join(' · ') + (P.extra ? ' · ' + P.extra : '')));
+// how each faction guards what it holds: plans they're ready for (−1d) and the one they're soft against (+1d)
+const DEFENCES = {
+  varrow:   { strong: ['assault', 'social'],    weak: 'deception', why: 'house guards and old manners, but a new face in livery goes unchallenged' },
+  guild:    { strong: ['stealth', 'deception'], weak: 'social',    why: 'good locks and double ledgers, but every clerk has a price' },
+  lanterns: { strong: ['stealth', 'assault'],   weak: 'occult',    why: 'they know every back canal and fight dirty, but they\'re superstitious sailors' },
+  choir:    { strong: ['occult', 'social'],     weak: 'assault',   why: 'their ghosts and sermons are strong, but they\'re zealots, not fighters' },
+  kings:    { strong: ['assault', 'deception'], weak: 'stealth',   why: 'numerous and full of tricks, but drunk by midnight' },
+};
+// what the kind of place favours
+const PLACE_MODS = {
+  manor:      { social: 1, assault: -1 },
+  warehouse:  { stealth: 1, social: -1 },
+  tavern:     { social: 1, stealth: -1 },
+  den:        { deception: 1, assault: -1 },
+  fence:      { assault: 1, deception: -1 },
+  infirmary:  { occult: 1, assault: -1 },
+  shrine:     { stealth: 1, occult: -1 },
+  informants: { deception: 1, stealth: -1 },
+};
+// everything about the target that bears on a plan: the owner's defences, the place, and what they've learned
+function approachMods(j, plan) {
+  const parts = [], D = DEFENCES[j.victim], P = PLACE_MODS[LOCS[j.target].kind] || {};
+  if (D && D.strong.includes(plan)) parts.push(['they\'re ready for ' + PLANS[plan].n, -1]);
+  if (D && D.weak === plan) parts.push(['their soft spot', 1]);
+  if (P[plan]) parts.push([(P[plan] > 0 ? 'suits a ' : 'hard in a ') + KINDS[LOCS[j.target].kind].n.toLowerCase(), P[plan]]);
+  const seen = Math.min(2, ((S.fac[j.victim] || {}).seen || {})[plan] || 0);
+  if (seen) parts.push(['they\'ve seen this before', -seen]);
+  return parts;
+}
+const approachNet = (j, plan) => approachMods(j, plan).reduce((a, p) => a + p[1], 0);
 const COMPLICATIONS = [
   { n: 'Complication: a guard raises his lantern', a: ['skirmish', 'sway', 'prowl'] },
   { n: 'Complication: the mark came home early', a: ['sway', 'finesse', 'command'] },
@@ -582,7 +612,7 @@ function makeJob(type, target, client, third) {
   const title = JOBS[type].n + ' ' + L.n;
   return { id: nid(), type, target, victim: o, client: client || null, third: third || null, tier,
     payout: fee + loot, rep: 1 + tier, heat: 2 + Math.ceil(tier / 2),
-    weak: L.kind === 'shrine' || o === 'choir' ? 'occult' : pick(Object.keys(PLANS)), name: title, district: L.d };
+    weak: pick(Object.keys(PLANS).filter(p => !(DEFENCES[o] || { strong: [] }).strong.includes(p) && !((PLACE_MODS[L.kind] || {})[p] < 0))), name: title, district: L.d };
 }
 function genOffers() {
   const out = [], P = players();
@@ -625,6 +655,7 @@ function engagementDice(j, plan) {
   if (plan === j.weak && S.intel) parts.push(['weakness', 1]);
   if (j.tier >= 3) parts.push(['hard target', -1]);
   if (S.dheat[j.district] >= 3) parts.push(['local heat', -1]);
+  parts.push(...approachMods(j, plan));
   return { n: parts.reduce((a, p) => a + p[1], 0), parts };
 }
 function applyJob(j, outcome, loud) {
@@ -758,6 +789,7 @@ function runDowntime() {
 // ---- the start of each cycle: income, upkeep, heat cools, new offers
 function newCycle() {
   S.cycle++;
+  Object.values(S.fac).forEach(F => { if (F.seen) Object.keys(F.seen).forEach(p => (F.seen[p] = Math.max(0, F.seen[p] - 1))); });
   const mine = holdings('you');
   const coin = mine.reduce((a, id) => a + (KINDS[LOCS[id].kind].coin || 0), 0);
   const gear = mine.filter(id => LOCS[id].kind === 'warehouse').length;
@@ -802,6 +834,9 @@ async function runHeist(job, plan, assign) {
   const say = (t, cls) => { H.lines.push({ t, cls }); ui.heistUpdate(); };
   say('You send ' + crew.map(m => m.name.split(' ')[0]).join(', ') + ' against ' + LOCS[job.target].n + ' in ' + DIST[job.district].n + '. The plan: ' + PLANS[plan].n + '. You watch from the shadows.', 'sys');
   await ui.wait();
+  const net = approachNet(job, plan);
+  H.edge = Math.sign(net);
+  if (S.fac[job.victim]) { const sn = (S.fac[job.victim].seen = S.fac[job.victim].seen || {}); sn[plan] = Math.min(4, (sn[plan] || 0) + 2); }
   const ed = engagementDice(job, plan).n;
   const er = roll(ed);
   H.pos = er.best === 6 ? 0 : er.best >= 4 ? 1 : 2;
@@ -827,6 +862,8 @@ async function runHeist(job, plan, assign) {
       }
       const m = best.m; let dice = best.d;
       if (m.bond && active.some(o => o.id === m.bond)) { dice++; notes.push('old partners +1d'); }
+      if (H.edge > 0) { dice++; notes.push('the plan fits +1d'); }
+      if (H.edge < 0 && ob.role != null) { dice = Math.max(0, dice - 1); notes.push('they\'re ready for this −1d'); }
       if (dice <= 1 && !m.traumas.includes('Paranoid')) {
         const helper = active.filter(o => o !== m && (o.actions[best.a] || 0) > 0 && o.stress < STRESS_MAX - 2)[0];
         if (helper) { dice++; addStress(helper, 1, true); notes.push(helper.name.split(' ')[0] + ' assists +1d'); }
@@ -1520,14 +1557,15 @@ function initUI() {
         '<div class="small">' + DIST[j.district].n + ' · ' + KINDS[LOCS[j.target].kind].n + ' held by ' + fmt(j.victim) + ' (' + STATUS[S.fac[j.victim].status] + ' towards you) · tier ' + j.tier + (j.client ? ' · for ' + fmt(j.client) : ' · on your own account') + '</div>' +
         '<p class="small"><i>Who do you send? You stay behind and run it.</i></p>' +
         '<p class="small">' + esc(JOBS[j.type].d) + '<br><b>If it works:</b> ' + esc(jobEffects(j)) + ' · +' + j.heat + ' heat. <b>If it fails:</b> ' + esc(fname(j.victim)) + ' −1' + (j.client ? ', ' + esc(fname(j.client)) + ' −1' : '') + '.</p>' +
-        '<div class="plans">' + Object.entries(PLANS).map(([k, p]) => '<button data-p="' + k + '" class="' + (k === plan ? 'on' : '') + '" title="' + p.hint + '">' + p.n + '</button>').join('') + '</div>' +
+        '<div class="plans">' + Object.entries(PLANS).map(([k, p]) => { const v = approachNet(j, k); return '<button data-p="' + k + '" class="' + (k === plan ? 'on' : '') + '" title="' + p.hint + '">' + p.n + (v ? ' <span class="pm ' + (v > 0 ? 'up' : 'down') + '">' + (v > 0 ? '+' : '−') + Math.abs(v) + '</span>' : '') + '</button>'; }).join('') + '</div>' +
+        (DEFENCES[j.victim] ? '<div class="small defence"><b>' + esc(cap(fname(j.victim))) + ':</b> ' + esc(DEFENCES[j.victim].why) + '. Ready for ' + DEFENCES[j.victim].strong.map(p => PLANS[p].n).join(' and ') + ', soft against ' + PLANS[DEFENCES[j.victim].weak].n + '. ' + (approachNet(j, plan) > 0 ? '<b>This plan fits: +1d on every roll.</b>' : approachNet(j, plan) < 0 ? '<b>They\'re ready for this: −1d on every roll.</b>' : 'This plan is even: no bonus either way.') + ' Use the same plan on them again soon and they\'ll see it coming.</div>' : '') +
         '<div class="small">' + Math.min(4, 2 + j.tier) + ' obstacles, each needing one of these roles' + (S.intel ? ' · your intel says they\'re weak to ' + PLANS[j.weak].n : ' · gather intel in downtime to learn their weakness') + (PLANS[plan].extra ? ' · ' + PLANS[plan].extra : '') + '</div>' +
         '<div class="roles">' + roles.map((r, i) => {
           const cur = member(assign[i]);
           return '<div class="roleRow"><div><b>' + r.n + '</b><div class="small">' + r.a.map(cap).join(' / ') + '</div></div>' +
             '<select data-role="' + i + '"><option value="">— nobody (someone steps in at −1d) —</option>' +
             hands().map(m => { const b = bestAction(m, r.a); return '<option value="' + m.id + '" ' + (cur === m ? 'selected' : '') + ' ' + (m.harm >= 3 ? 'disabled' : '') + '>' + esc(m.name) + ' — ' + b.d + 'd ' + cap(b.a) + (m.stress ? ', stress ' + m.stress : '') + (m.harm ? ', ' + HARM[m.harm] : '') + '</option>'; }).join('') +
-            '</select><span class="dice">' + (cur ? bestAction(cur, r.a).d + 'd' : '—') + '</span></div>';
+            '</select><span class="dice">' + (cur ? Math.max(0, bestAction(cur, r.a).d + Math.sign(approachNet(j, plan))) + 'd' : '—') + '</span></div>';
         }).join('') + '</div>' +
         '<p class="small">Whoever goes can only rest in the next downtime.</p>' +
         '<p>Engagement roll: <b>' + Math.max(0, ed.n) + 'd</b> <span class="small">(' + ed.parts.map(p => p[0] + ' ' + (p[1] > 0 ? '+' : '') + p[1]).join(', ') + ')</span> · Gear for flashbacks: ' + S.gear + '</p>' +
@@ -1695,4 +1733,4 @@ function initUI() {
   coach.maybeStart();
 }
 
-if (typeof module !== 'undefined') module.exports = { get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
+if (typeof module !== 'undefined') module.exports = { approachNet, approachMods, DEFENCES, PLACE_MODS, get S() { return S; }, addHeat, applyJob, claimMax, lairId, owner, TURF_WIN, WANTED_MAX, HEAT_MAX, ONCE, claims, spider, hands, newRun, autoAssign, dtTaken, threats, runHeist, makeJob, genOffers, factionTurn, runDowntime, newCycle, entanglement, RECRUIT_MAX, dtOK, players, holdings, turf, rel, LOCS, DT, PLANS, JOBS, ui };
